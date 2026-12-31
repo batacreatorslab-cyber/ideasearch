@@ -1,0 +1,23 @@
+# Dependencias y build
+node_modules/
+dist/
+dev-dist/
+.vite/
+
+# Variables de entorno (NUNCA subir claves ni secretos)
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Logs y temporales
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.vercel
+.firebase/
+firebase-debug.log*
+firestore-debug.log*
+.aistudio/

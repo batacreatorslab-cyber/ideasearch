@@ -1,0 +1,141 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil público de usuario de IdeaSearch (sin email ni PII).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "username": { "type": "string", "maxLength": 40 },
+        "avatarUrl": { "type": "string", "maxLength": 45000 },
+        "bio": { "type": "string", "maxLength": 240 },
+        "city": { "type": "string", "maxLength": 80 },
+        "role": { "type": "string", "enum": ["user", "admin"] },
+        "verified": { "type": "boolean" },
+        "followersCount": { "type": "number" },
+        "followingCount": { "type": "number" },
+        "ideasCount": { "type": "number" },
+        "savedCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "username", "avatarUrl", "bio", "city", "role", "verified", "followersCount", "followingCount", "ideasCount", "savedCount", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Datos privados del usuario (email).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "Idea": {
+      "title": "Idea",
+      "description": "Publicación visual de inspiración.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 600 },
+        "category": { "type": "string", "maxLength": 60 },
+        "subcategory": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "maxLength": 80 },
+        "imageUrl": { "type": "string", "maxLength": 45000 },
+        "hasMedia": { "type": "boolean" },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "authorUsername": { "type": "string", "maxLength": 40 },
+        "authorAvatar": { "type": "string", "maxLength": 45000 },
+        "authorVerified": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["approved", "pending", "rejected"] },
+        "featured": { "type": "boolean" },
+        "likesCount": { "type": "number" },
+        "savesCount": { "type": "number" },
+        "viewsCount": { "type": "number" },
+        "commentsCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "IdeaMedia": {
+      "title": "IdeaMedia",
+      "description": "Imagen de alta resolución comprimida en WebP (<200KB) para la vista detalle.",
+      "type": "object",
+      "properties": {
+        "ideaId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "dataUrl": { "type": "string", "maxLength": 200000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Board": {
+      "title": "Board",
+      "description": "Tablero de inspiración del usuario.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 200 },
+        "coverUrl": { "type": "string", "maxLength": 45000 },
+        "ideasCount": { "type": "number" },
+        "isPrivate": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Comment": {
+      "title": "Comment",
+      "description": "Comentario real en una idea.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ideaId": { "type": "string", "maxLength": 128 },
+        "authorId": { "type": "string", "maxLength": 128 },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "authorAvatar": { "type": "string", "maxLength": 45000 },
+        "text": { "type": "string", "maxLength": 500 },
+        "likesCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Notificación de actividad del usuario.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "recipientId": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 80 },
+        "actorAvatar": { "type": "string", "maxLength": 45000 },
+        "type": { "type": "string", "enum": ["like", "save", "follow", "comment"] },
+        "message": { "type": "string", "maxLength": 200 },
+        "ideaId": { "type": "string", "maxLength": 128 },
+        "ideaThumb": { "type": "string", "maxLength": 45000 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      }
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "#/entities/UserProfile" }, "description": "Perfiles públicos sin PII." },
+    "/userPrivate/{userId}": { "schema": { "$ref": "#/entities/UserPrivate" }, "description": "Email privado por usuario." },
+    "/usernames/{username}": { "schema": { "$ref": "#/entities/UserPrivate" }, "description": "Índice de @usuario único." },
+    "/ideas/{ideaId}": { "schema": { "$ref": "#/entities/Idea" }, "description": "Ideas visuales." },
+    "/ideaMedia/{ideaId}": { "schema": { "$ref": "#/entities/IdeaMedia" }, "description": "Fotos detalle WebP <200KB." },
+    "/boards/{boardId}": { "schema": { "$ref": "#/entities/Board" }, "description": "Tableros." },
+    "/savedIdeas/{saveId}": { "schema": { "$ref": "#/entities/Board" }, "description": "Guardados." },
+    "/likes/{likeId}": { "schema": { "$ref": "#/entities/Board" }, "description": "Me gusta por usuario." },
+    "/follows/{followId}": { "schema": { "$ref": "#/entities/Board" }, "description": "Seguimientos." },
+    "/comments/{commentId}": { "schema": { "$ref": "#/entities/Comment" }, "description": "Comentarios." },
+    "/commentLikes/{id}": { "schema": { "$ref": "#/entities/Board" }, "description": "Me gusta en comentarios." },
+    "/reports/{reportId}": { "schema": { "$ref": "#/entities/Comment" }, "description": "Reportes de ideas." },
+    "/notifications/{notifId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "Notificaciones." },
+    "/meta/{docId}": { "schema": { "$ref": "#/entities/UserPrivate" }, "description": "Estado de semilla." }
+  }
+}

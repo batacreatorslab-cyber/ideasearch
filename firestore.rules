@@ -1,0 +1,408 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 1. Default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // 2. Helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 160 && id.matches('^[a-zA-Z0-9_\\-\\.]+$');
+    }
+
+    function isValidCompositeId(id) {
+      return id is string && id.size() >= 3 && id.size() <= 300 && id.matches('^[a-zA-Z0-9_\\-\\.]+$');
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    // Bootstrap admin (verified email only) + Firestore role == 'admin'
+    function isBootstrapAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'nexustech.bata@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isSignedIn()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+    }
+
+    function isSafeCategory(cat) {
+      return cat in [
+        'Moda Africana',
+        'Comida',
+        'Belleza',
+        'Decoración de Interiores',
+        'Viajes',
+        'Negocios de Bata',
+        'Guinea Ecuatorial'
+      ];
+    }
+
+    function isValidUserProfile(data) {
+      return data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.username is string && data.username.size() >= 1 && data.username.size() <= 40
+        && data.avatarUrl is string && data.avatarUrl.size() <= 45000
+        && data.bio is string && data.bio.size() <= 240
+        && data.city is string && data.city.size() <= 80
+        && data.role in ['user', 'admin']
+        && data.verified is bool
+        && data.followersCount is number && data.followersCount >= 0
+        && data.followingCount is number && data.followingCount >= 0
+        && data.ideasCount is number && data.ideasCount >= 0
+        && data.savedCount is number && data.savedCount >= 0
+        && (!('tagline' in data) || (data.tagline is string && data.tagline.size() <= 120))
+        && (!('badge' in data) || (data.badge is string && data.badge.size() <= 60));
+    }
+
+    function isValidIdea(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.description is string && data.description.size() <= 600
+        && isSafeCategory(data.category)
+        && (!('subcategory' in data) || (data.subcategory is string && data.subcategory.size() <= 60))
+        && data.city is string && data.city.size() <= 80
+        && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 45000
+        && (!('fallbackImageUrl' in data) || (data.fallbackImageUrl is string && data.fallbackImageUrl.size() <= 500))
+        && (!('hasMedia' in data) || data.hasMedia is bool)
+        && (!('boardId' in data) || (data.boardId is string && data.boardId.size() <= 128))
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.authorName is string && data.authorName.size() <= 80
+        && data.authorUsername is string && data.authorUsername.size() <= 40
+        && data.authorAvatar is string && data.authorAvatar.size() <= 45000
+        && (!('authorVerified' in data) || data.authorVerified is bool)
+        && data.status in ['approved', 'pending', 'rejected']
+        && data.featured is bool
+        && data.likesCount is number && data.likesCount >= 0
+        && data.savesCount is number && data.savesCount >= 0
+        && data.viewsCount is number && data.viewsCount >= 0
+        && data.commentsCount is number && data.commentsCount >= 0
+        && (!('seedKey' in data) || (data.seedKey is string && data.seedKey.size() <= 80))
+        && (!('aspectClass' in data) || (data.aspectClass is string && data.aspectClass.size() <= 40));
+    }
+
+    function isValidBoard(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.description is string && data.description.size() <= 200
+        && data.coverUrl is string && data.coverUrl.size() <= 45000
+        && data.ideasCount is number && data.ideasCount >= 0
+        && data.isPrivate is bool;
+    }
+
+    function isValidComment(data) {
+      return data.id is string && data.id.size() >= 1 && data.id.size() <= 128
+        && data.ideaId is string && data.ideaId.size() >= 1 && data.ideaId.size() <= 128
+        && data.authorId is string && data.authorId.size() >= 1 && data.authorId.size() <= 128
+        && data.authorName is string && data.authorName.size() <= 80
+        && data.authorAvatar is string && data.authorAvatar.size() <= 45000
+        && data.text is string && data.text.size() >= 1 && data.text.size() <= 500
+        && data.likesCount is number && data.likesCount >= 0;
+    }
+
+    // 3. Public Profiles: /users/{userId} (No email PII here)
+    match /users/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if resource.data.uid is string;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && (
+          (incoming().role == 'user' && incoming().verified == false)
+          || (isBootstrapAdmin() && incoming().role == 'admin' && incoming().verified == true)
+        )
+        && incoming().followersCount == 0
+        && incoming().followingCount == 0
+        && incoming().ideasCount == 0
+        && incoming().savedCount == 0;
+
+      allow update: if isSignedIn()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && (
+          // Admin can edit role/verified and profile fields
+          isAdmin()
+          // Owner can edit own profile without touching role or verified
+          || (isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().verified == existing().verified
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'username', 'avatarUrl', 'bio', 'city', 'tagline', 'badge', 'ideasCount', 'savedCount', 'followingCount', 'updatedAt']))
+          // Any signed-in user updating follower count via follow/unfollow (±1)
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['followersCount', 'updatedAt'])
+            && (incoming().followersCount == existing().followersCount + 1 || incoming().followersCount == existing().followersCount - 1))
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 4. Private user email: /userPrivate/{userId}
+    match /userPrivate/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && incoming().keys().hasOnly(['uid', 'email', 'createdAt'])
+        && incoming().uid == request.auth.uid
+        && incoming().email is string && incoming().email.size() <= 200;
+      allow update: if false;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 5. Unique username reservation: /usernames/{username}
+    match /usernames/{username} {
+      allow get: if isValidId(username);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isValidId(username)
+        && incoming().keys().hasOnly(['uid', 'username', 'createdAt'])
+        && incoming().uid == request.auth.uid
+        && incoming().username is string
+        && incoming().username == '@' + username
+        && incoming().username.size() <= 40;
+      allow update: if false;
+      allow delete: if isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+    }
+
+    // 6. Ideas: /ideas/{ideaId}
+    match /ideas/{ideaId} {
+      allow get: if isValidId(ideaId) && (existing().status == 'approved' || isOwner(existing().authorId) || isAdmin());
+      allow list: if resource.data.status == 'approved' || isAdmin() || (isSignedIn() && resource.data.authorId == request.auth.uid);
+
+      allow create: if isSignedIn()
+        && isValidId(ideaId)
+        && isValidIdea(incoming())
+        && incoming().id == ideaId
+        && incoming().authorId == request.auth.uid
+        && (
+          isAdmin()
+          || (
+            incoming().featured == false
+            && incoming().status == 'approved'
+            && incoming().likesCount == 0
+            && incoming().savesCount == 0
+            && incoming().viewsCount == 0
+            && incoming().commentsCount == 0
+          )
+        );
+
+      allow update: if isSignedIn()
+        && isValidId(ideaId)
+        && isValidIdea(incoming())
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && (
+          isAdmin()
+          || (isOwner(existing().authorId)
+            && incoming().featured == existing().featured
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'category', 'subcategory', 'city', 'imageUrl', 'hasMedia', 'boardId', 'updatedAt']))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && (incoming().likesCount == existing().likesCount + 1 || incoming().likesCount == existing().likesCount - 1))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['savesCount', 'updatedAt'])
+            && (incoming().savesCount == existing().savesCount + 1 || incoming().savesCount == existing().savesCount - 1))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['commentsCount', 'updatedAt'])
+            && (incoming().commentsCount == existing().commentsCount + 1 || incoming().commentsCount == existing().commentsCount - 1))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount'])
+            && incoming().viewsCount == existing().viewsCount + 1)
+        );
+
+      allow delete: if isValidId(ideaId) && (isOwner(existing().authorId) || isAdmin());
+    }
+
+    // 7. Full-resolution compressed WebP media (<200KB): /ideaMedia/{ideaId}
+    match /ideaMedia/{ideaId} {
+      allow get: if isValidId(ideaId);
+      allow list: if false;
+      allow create, update: if isSignedIn()
+        && isValidId(ideaId)
+        && incoming().keys().hasOnly(['ideaId', 'authorId', 'dataUrl', 'createdAt'])
+        && incoming().ideaId == ideaId
+        && incoming().dataUrl is string
+        && incoming().dataUrl.size() > 10
+        && incoming().dataUrl.size() < 200000
+        && (incoming().authorId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // 8. Boards: /boards/{boardId}
+    match /boards/{boardId} {
+      allow get: if isValidId(boardId) && (!existing().isPrivate || isOwner(existing().ownerId) || isAdmin());
+      allow list: if !resource.data.isPrivate || (isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin()));
+
+      allow create: if isSignedIn()
+        && isValidId(boardId)
+        && isValidBoard(incoming())
+        && incoming().ownerId == request.auth.uid;
+
+      allow update: if isSignedIn()
+        && isValidId(boardId)
+        && isValidBoard(incoming())
+        && incoming().ownerId == existing().ownerId
+        && (isOwner(existing().ownerId) || isAdmin());
+
+      allow delete: if isValidId(boardId) && (isOwner(existing().ownerId) || isAdmin());
+    }
+
+    // 9. Saved Ideas: /savedIdeas/{saveId}
+    match /savedIdeas/{saveId} {
+      allow get: if isValidCompositeId(saveId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidCompositeId(saveId)
+        && incoming().keys().hasOnly(['id', 'userId', 'ideaId', 'boardId', 'ideaTitle', 'ideaImageUrl', 'ideaCategory', 'createdAt'])
+        && incoming().userId == request.auth.uid
+        && incoming().ideaId is string && incoming().ideaId.size() >= 1 && incoming().ideaId.size() <= 128
+        && incoming().id == saveId
+        && saveId == request.auth.uid + '_' + incoming().ideaId
+        && incoming().boardId is string && incoming().boardId.size() <= 128
+        && incoming().ideaTitle is string && incoming().ideaTitle.size() <= 120
+        && incoming().ideaCategory is string && incoming().ideaCategory.size() <= 60
+        && incoming().ideaImageUrl is string && incoming().ideaImageUrl.size() <= 45000;
+      allow update: if isSignedIn()
+        && isOwner(existing().userId)
+        && incoming().userId == existing().userId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['boardId'])
+        && incoming().boardId is string && incoming().boardId.size() <= 128;
+      allow delete: if isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+    }
+
+    // 10. Likes: /likes/{likeId}
+    match /likes/{likeId} {
+      allow get: if isValidCompositeId(likeId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidCompositeId(likeId)
+        && incoming().keys().hasOnly(['id', 'userId', 'ideaId', 'createdAt'])
+        && incoming().userId == request.auth.uid
+        && incoming().ideaId is string && incoming().ideaId.size() >= 1 && incoming().ideaId.size() <= 128
+        && incoming().id == likeId
+        && likeId == request.auth.uid + '_' + incoming().ideaId;
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // 11. Follows: /follows/{followId}
+    match /follows/{followId} {
+      allow get: if isValidCompositeId(followId) && isSignedIn() && (existing().followerId == request.auth.uid || existing().targetId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.followerId == request.auth.uid || resource.data.targetId == request.auth.uid);
+      allow create: if isSignedIn()
+        && isValidCompositeId(followId)
+        && incoming().keys().hasOnly(['id', 'followerId', 'targetId', 'createdAt'])
+        && incoming().followerId == request.auth.uid
+        && incoming().targetId is string && incoming().targetId.size() >= 1 && incoming().targetId.size() <= 128
+        && incoming().targetId != request.auth.uid
+        && incoming().id == followId
+        && followId == request.auth.uid + '_' + incoming().targetId;
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().followerId == request.auth.uid;
+    }
+
+    // 12. Comments: /comments/{commentId}
+    match /comments/{commentId} {
+      allow get: if isValidId(commentId);
+      allow list: if resource.data.ideaId is string;
+      allow create: if isSignedIn()
+        && isValidId(commentId)
+        && isValidComment(incoming())
+        && incoming().id == commentId
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0;
+      allow update: if isSignedIn()
+        && isValidId(commentId)
+        && incoming().id == existing().id
+        && incoming().authorId == existing().authorId
+        && incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+        && incoming().likesCount is number && incoming().likesCount >= 0
+        && (incoming().likesCount == existing().likesCount + 1 || incoming().likesCount == existing().likesCount - 1);
+      allow delete: if isSignedIn() && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // 13. Comment Likes: /commentLikes/{id}
+    match /commentLikes/{id} {
+      allow get: if isValidCompositeId(id) && isSignedIn() && existing().userId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidCompositeId(id)
+        && incoming().keys().hasOnly(['id', 'userId', 'commentId'])
+        && incoming().userId == request.auth.uid
+        && incoming().commentId is string && incoming().commentId.size() >= 1 && incoming().commentId.size() <= 128
+        && incoming().id == id
+        && id == request.auth.uid + '_' + incoming().commentId;
+      allow update: if false;
+      allow delete: if isSignedIn() && existing().userId == request.auth.uid;
+    }
+
+    // 14. Reports: /reports/{reportId}
+    match /reports/{reportId} {
+      allow get, list: if isAdmin();
+      allow create: if isSignedIn()
+        && isValidId(reportId)
+        && incoming().keys().hasOnly(['id', 'ideaId', 'ideaTitle', 'ideaThumb', 'reporterId', 'reason', 'status', 'createdAt'])
+        && incoming().id == reportId
+        && incoming().reporterId == request.auth.uid
+        && incoming().ideaId is string && incoming().ideaId.size() >= 1 && incoming().ideaId.size() <= 128
+        && incoming().ideaTitle is string && incoming().ideaTitle.size() <= 120
+        && incoming().ideaThumb is string && incoming().ideaThumb.size() <= 45000
+        && incoming().reason is string && incoming().reason.size() >= 2 && incoming().reason.size() <= 200
+        && incoming().status == 'open';
+      allow update, delete: if isAdmin();
+    }
+
+    // 15. Notifications: /notifications/{notifId}
+    match /notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && existing().recipientId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.recipientId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isValidId(notifId)
+        && incoming().keys().hasOnly(['id', 'recipientId', 'actorId', 'actorName', 'actorAvatar', 'type', 'message', 'ideaId', 'ideaThumb', 'read', 'createdAt'])
+        && incoming().id == notifId
+        && incoming().actorId == request.auth.uid
+        && incoming().actorName is string && incoming().actorName.size() <= 80
+        && incoming().actorAvatar is string && incoming().actorAvatar.size() <= 45000
+        && incoming().recipientId is string && incoming().recipientId.size() >= 1 && incoming().recipientId.size() <= 128
+        && incoming().recipientId != request.auth.uid
+        && incoming().type in ['like', 'save', 'follow', 'comment']
+        && incoming().message is string && incoming().message.size() >= 1 && incoming().message.size() <= 200
+        && incoming().ideaId is string && incoming().ideaId.size() <= 128
+        && incoming().ideaThumb is string && incoming().ideaThumb.size() <= 45000
+        && incoming().read == false;
+      allow update: if isSignedIn()
+        && existing().recipientId == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read'])
+        && incoming().read is bool;
+      allow delete: if isSignedIn() && (existing().recipientId == request.auth.uid || isAdmin());
+    }
+
+    // 16. Meta (seed status): /meta/{docId}
+    match /meta/{docId} {
+      allow get: if isValidId(docId);
+      allow list: if false;
+      allow create, update: if isValidId(docId) && isAdmin();
+      allow delete: if false;
+    }
+  }
+}

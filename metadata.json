@@ -1,0 +1,6 @@
+{
+  "name": "IdeaSearch",
+  "description": "Busca ideas, guarda tu inspiración. Descubre moda africana, comida, belleza, negocios de Bata, Guinea Ecuatorial y decoración de interiores.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
