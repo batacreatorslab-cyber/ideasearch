@@ -130,12 +130,20 @@ export const IdeasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       showToast('Crea tu cuenta para guardar esta idea');
       return false;
     }
-    const currentlySaved = savedIds.has(idea.id);
+    const existingSaved = savedIdeas.find((s) => s.ideaId === idea.id);
+    const currentlySaved = Boolean(existingSaved);
+    const prevBoardId = existingSaved?.boardId || '';
     try {
-      const nowSaved = await toggleSaveIdea(profile, idea, boardId, currentlySaved);
+      const nowSaved = await toggleSaveIdea(
+        profile,
+        idea,
+        boardId,
+        currentlySaved,
+        prevBoardId
+      );
       if (nowSaved) {
         setHasSavedOnce(true);
-        setSavedIdeas((prev) => [
+        const nextSaved: SavedIdea[] = [
           {
             id: `${profile.uid}_${idea.id}`,
             userId: profile.uid,
@@ -145,29 +153,35 @@ export const IdeasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             ideaImageUrl: idea.imageUrl,
             ideaCategory: idea.category,
           },
-          ...prev.filter((s) => s.ideaId !== idea.id),
-        ]);
+          ...savedIdeas.filter((s) => s.ideaId !== idea.id),
+        ];
+        setSavedIdeas(nextSaved);
         setIdeas((prev) =>
           prev.map((i) =>
             i.id === idea.id ? { ...i, savesCount: (i.savesCount || 0) + 1 } : i
           )
         );
-        if (boardId) {
-          setBoards((prev) =>
-            prev.map((b) =>
-              b.id === boardId
-                ? { ...b, ideasCount: (b.ideasCount || 0) + 1, coverUrl: idea.imageUrl }
-                : b
-            )
-          );
-        }
+        setBoards((prev) =>
+          prev.map((b) => ({
+            ...b,
+            ideasCount: nextSaved.filter((s) => s.boardId === b.id).length,
+            coverUrl: b.id === boardId && boardId ? idea.imageUrl : b.coverUrl,
+          }))
+        );
         showToast(boardId ? 'Guardada en tu tablero' : 'Idea guardada');
       } else {
-        setSavedIdeas((prev) => prev.filter((s) => s.ideaId !== idea.id));
+        const nextSaved = savedIdeas.filter((s) => s.ideaId !== idea.id);
+        setSavedIdeas(nextSaved);
         setIdeas((prev) =>
           prev.map((i) =>
             i.id === idea.id ? { ...i, savesCount: Math.max(0, (i.savesCount || 0) - 1) } : i
           )
+        );
+        setBoards((prev) =>
+          prev.map((b) => ({
+            ...b,
+            ideasCount: nextSaved.filter((s) => s.boardId === b.id).length,
+          }))
         );
         showToast('Eliminada de guardados');
       }
@@ -226,11 +240,30 @@ export const IdeasProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     showToast('Tablero eliminado');
   };
 
-  const handleAssignBoard = async (ideaId: string, boardId: string, imageUrl: string) => {
+  const handleAssignBoard = async (ideaId: string, newBoardId: string, imageUrl: string) => {
     if (!profile) return;
-    await assignSavedToBoard(`${profile.uid}_${ideaId}`, boardId, imageUrl);
-    setSavedIdeas((prev) =>
-      prev.map((s) => (s.ideaId === ideaId ? { ...s, boardId } : s))
+    const existingSaved = savedIdeas.find((s) => s.ideaId === ideaId);
+    const prevBoardId = existingSaved?.boardId || '';
+    if (prevBoardId === newBoardId) return;
+
+    const changed = await assignSavedToBoard(
+      `${profile.uid}_${ideaId}`,
+      prevBoardId,
+      newBoardId,
+      imageUrl
+    );
+    if (!changed) return;
+
+    const nextSaved = savedIdeas.map((s) =>
+      s.ideaId === ideaId ? { ...s, boardId: newBoardId } : s
+    );
+    setSavedIdeas(nextSaved);
+    setBoards((prev) =>
+      prev.map((b) => ({
+        ...b,
+        ideasCount: nextSaved.filter((s) => s.boardId === b.id).length,
+        coverUrl: b.id === newBoardId && newBoardId ? imageUrl : b.coverUrl,
+      }))
     );
     showToast('Movida al tablero');
   };

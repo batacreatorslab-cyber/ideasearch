@@ -10,6 +10,10 @@ export const CATEGORIES = [
 
 export type Category = (typeof CATEGORIES)[number];
 
+export const CONTINENTS = ['Todas', 'África', 'Europa', 'Asia', 'América'] as const;
+export type ContinentFilter = (typeof CONTINENTS)[number];
+export type Continent = Exclude<ContinentFilter, 'Todas'>;
+
 export interface CategoryMeta {
   id: Category;
   shortLabel: string;
@@ -90,6 +94,8 @@ export interface Idea {
   description: string;
   category: Category;
   subcategory?: string;
+  continent?: Continent;
+  country?: string;
   city: string;
   imageUrl: string;
   fallbackImageUrl?: string;

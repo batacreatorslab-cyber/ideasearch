@@ -4,20 +4,22 @@ import { Link } from 'react-router-dom';
 import { EmptyState } from '../components/EmptyState';
 import { useAuth } from '../contexts/AuthContext';
 import { useIdeas } from '../contexts/IdeasContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { NotificationType } from '../types';
 import { formatRelativeTime } from '../utils/format';
-
-const FILTERS: { id: 'all' | NotificationType; label: string }[] = [
-  { id: 'all', label: 'Todas' },
-  { id: 'like', label: 'Me gusta' },
-  { id: 'follow', label: 'Seguidores' },
-  { id: 'save', label: 'Guardados' },
-];
 
 export const NotificationsPage: React.FC = () => {
   const { firebaseUser } = useAuth();
   const { notifications, reloadNotifications, markAllRead } = useIdeas();
+  const { lang, t } = useLanguage();
   const [filter, setFilter] = useState<'all' | NotificationType>('all');
+
+  const filters: { id: 'all' | NotificationType; label: string }[] = [
+    { id: 'all', label: t('notif.all') },
+    { id: 'like', label: t('notif.likes') },
+    { id: 'follow', label: t('notif.followers') },
+    { id: 'save', label: t('notif.saves') },
+  ];
 
   useEffect(() => {
     if (firebaseUser) {
@@ -45,8 +47,8 @@ export const NotificationsPage: React.FC = () => {
       <main className="max-w-md mx-auto px-4 py-16">
         <EmptyState
           variant="notifications"
-          description="Inicia sesión para recibir notificaciones de likes, comentarios y seguidores."
-          ctaLabel="Iniciar sesión"
+          description={t('notif.loginDesc')}
+          ctaLabel={t('auth.signIn')}
           ctaTo="/login"
         />
       </main>
@@ -56,20 +58,20 @@ export const NotificationsPage: React.FC = () => {
   return (
     <main className="max-w-2xl mx-auto px-4 md:px-6 pt-5 pb-28 md:pb-14">
       <div className="flex items-center justify-between mb-4">
-        <h1 className="font-display text-2xl font-bold text-white">Notificaciones</h1>
+        <h1 className="font-display text-2xl font-bold text-white">{t('notif.title')}</h1>
         {notifications.length > 0 && (
           <button
             onClick={markAllRead}
             className="text-xs font-medium text-[#D4AF37] hover:underline"
           >
-            Marcar todas como leídas
+            {t('notif.markAll')}
           </button>
         )}
       </div>
 
-      {/* Filter pills matching Lámina 11 */}
+      {/* Filter pills */}
       <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-4">
-        {FILTERS.map((f) => (
+        {filters.map((f) => (
           <button
             key={f.id}
             onClick={() => setFilter(f.id)}
@@ -85,7 +87,7 @@ export const NotificationsPage: React.FC = () => {
       </div>
 
       {filtered.length === 0 ? (
-        <EmptyState variant="notifications" ctaLabel="Explorar ideas" ctaTo="/" />
+        <EmptyState variant="notifications" ctaLabel={t('search.explore')} ctaTo="/" />
       ) : (
         <div className="divide-y divide-white/[0.06] bg-[#121212] rounded-3xl border border-white/[0.06] overflow-hidden">
           {filtered.map((n) => (
@@ -104,7 +106,7 @@ export const NotificationsPage: React.FC = () => {
               <div className="flex-1 min-w-0">
                 <p className="text-sm text-white leading-snug">{n.message}</p>
                 <p className="text-xs text-[#A3A3A3] mt-0.5">
-                  {formatRelativeTime(n.createdAt)}
+                  {formatRelativeTime(n.createdAt, lang)}
                 </p>
               </div>
 

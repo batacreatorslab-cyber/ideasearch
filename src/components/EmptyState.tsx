@@ -1,6 +1,7 @@
 import React from 'react';
-import { Bell, Bookmark, Compass, MessageCircle, Search, Users, WifiOff } from 'lucide-react';
+import { Bookmark, Compass, MessageCircle, Search, Users, WifiOff, Bell } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useLanguage } from '../contexts/LanguageContext';
 
 type EmptyVariant =
   | 'saved'
@@ -19,40 +20,13 @@ interface EmptyStateProps {
   onCtaClick?: () => void;
 }
 
-const DEFAULTS: Record<
-  EmptyVariant,
-  { title: string; description: string; Icon: React.ComponentType<{ className?: string }> }
-> = {
-  saved: {
-    title: 'Aún no has guardado ideas',
-    description: 'Explora y guarda las ideas que más te gusten para verlas aquí.',
-    Icon: Bookmark,
-  },
-  search: {
-    title: 'Sin resultados',
-    description: 'Prueba con otras palabras como pagne, trenzas, decoración o Bata.',
-    Icon: Search,
-  },
-  comments: {
-    title: 'Aún no hay comentarios',
-    description: 'Sé la primera persona en compartir tu opinión sobre esta idea.',
-    Icon: MessageCircle,
-  },
-  notifications: {
-    title: 'Sin notificaciones nuevas',
-    description: 'Cuando alguien guarde, comente o te siga, aparecerá aquí.',
-    Icon: Bell,
-  },
-  followers: {
-    title: 'Aún sin seguidores',
-    description: 'Publica ideas de calidad para conectar con la comunidad.',
-    Icon: Users,
-  },
-  offline: {
-    title: 'Sin conexión',
-    description: 'Sin conexión, viendo ideas guardadas.',
-    Icon: WifiOff,
-  },
+const ICONS: Record<EmptyVariant, React.ComponentType<{ className?: string }>> = {
+  saved: Bookmark,
+  search: Search,
+  comments: MessageCircle,
+  notifications: Bell,
+  followers: Users,
+  offline: WifiOff,
 };
 
 export const EmptyState: React.FC<EmptyStateProps> = ({
@@ -63,8 +37,32 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   ctaTo,
   onCtaClick,
 }) => {
-  const def = DEFAULTS[variant];
-  const Icon = def.Icon;
+  const { t } = useLanguage();
+  const Icon = ICONS[variant];
+
+  const defaultTitle =
+    variant === 'saved'
+      ? t('empty.savedTitle')
+      : variant === 'search'
+      ? t('empty.searchTitle')
+      : variant === 'comments'
+      ? t('empty.commentsTitle')
+      : variant === 'notifications'
+      ? t('empty.notifTitle')
+      : variant === 'offline'
+      ? t('offline.banner')
+      : t('profile.followers');
+
+  const defaultDesc =
+    variant === 'saved'
+      ? t('empty.savedDesc')
+      : variant === 'search'
+      ? t('empty.searchDesc')
+      : variant === 'comments'
+      ? t('empty.commentsDesc')
+      : variant === 'notifications'
+      ? t('empty.notifDesc')
+      : t('offline.banner');
 
   return (
     <div className="rounded-3xl border border-dashed border-[#D4AF37]/25 bg-[#111111] py-12 px-6 text-center max-w-md mx-auto">
@@ -80,10 +78,10 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
         />
       </div>
       <h3 className="font-heading text-lg font-semibold text-white mb-2">
-        {title || def.title}
+        {title || defaultTitle}
       </h3>
       <p className="text-sm text-[#A3A3A3] leading-relaxed mb-6 max-w-xs mx-auto">
-        {description || def.description}
+        {description || defaultDesc}
       </p>
 
       {ctaLabel && ctaTo && (

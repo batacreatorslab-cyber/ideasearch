@@ -6,6 +6,7 @@ import {
   Flag,
   FolderPlus,
   Heart,
+  MapPin,
   MessageCircle,
   Send,
   Share2,
@@ -13,12 +14,14 @@ import {
   X,
 } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { EmptyState } from '../components/EmptyState';
 import { IdeaCard } from '../components/IdeaCard';
 import { SmartImage } from '../components/SmartImage';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { useAuth } from '../contexts/AuthContext';
 import { useIdeas } from '../contexts/IdeasContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   addComment,
   checkIsFollowing,
@@ -36,14 +39,18 @@ import {
 import { CommentItem, Idea } from '../types';
 import { formatCompactNumber, formatRelativeTime } from '../utils/format';
 
+const DEFAULT_TITLE = 'IdeaSearch — Busca ideas, guarda tu inspiración';
+
 export const IdeaDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { firebaseUser, profile, isAdmin } = useAuth();
+  const { lang, t, translateContinent, translateIdea } = useLanguage();
   const {
     ideas,
     getIdeaById,
     savedIds,
+    savedIdeas,
     likedIds,
     boards,
     handleToggleSave,
@@ -54,9 +61,9 @@ export const IdeaDetailPage: React.FC = () => {
     reloadIdeas,
   } = useIdeas();
 
-  const [idea, setIdea] = useState<Idea | null>(() => (id ? getIdeaById(id) || null : null));
+  const [rawIdea, setRawIdea] = useState<Idea | null>(() => (id ? getIdeaById(id) || null : null));
   const [fullImage, setFullImage] = useState<string | null>(null);
-  const [loading, setLoading] = useState(!idea);
+  const [loading, setLoading] = useState(!rawIdea);
   const [isFollowing, setIsFollowing] = useState(false);
 
   const [comments, setComments] = useState<CommentItem[]>([]);
@@ -68,6 +75,20 @@ export const IdeaDetailPage: React.FC = () => {
   const [newBoardName, setNewBoardName] = useState('');
   const [showReport, setShowReport] = useState(false);
   const [reportReason, setReportReason] = useState('Contenido inapropiado');
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const idea = useMemo(() => (rawIdea ? translateIdea(rawIdea) : null), [rawIdea, translateIdea]);
+
+  // Dynamic document.title per idea, restored on leave
+  useEffect(() => {
+    if (idea?.title) {
+      document.title = `${idea.title} - IdeaSearch`;
+    }
+    return () => {
+      document.title = DEFAULT_TITLE;
+    };
+  }, [idea?.title]);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -76,7 +97,7 @@ export const IdeaDetailPage: React.FC = () => {
 
     const local = getIdeaById(id);
     if (local) {
-      setIdea(local);
+      setRawIdea(local);
       setLoading(false);
       if (local.hasMedia) {
         fetchIdeaFullMedia(local.id).then((m) => m && setFullImage(m));
@@ -88,7 +109,7 @@ export const IdeaDetailPage: React.FC = () => {
       setLoading(true);
       fetchIdeaById(id)
         .then((fetched) => {
-          setIdea(fetched);
+          setRawIdea(fetched);
           if (fetched?.hasMedia) {
             fetchIdeaFullMedia(fetched.id).then((m) => m && setFullImage(m));
           }
@@ -100,20 +121,21 @@ export const IdeaDetailPage: React.FC = () => {
   }, [id, getIdeaById, firebaseUser]);
 
   useEffect(() => {
-    if (firebaseUser && idea) {
-      checkIsFollowing(firebaseUser.uid, idea.authorId).then(setIsFollowing);
+    if (firebaseUser && rawIdea) {
+      checkIsFollowing(firebaseUser.uid, rawIdea.authorId).then(setIsFollowing);
       fetchUserCommentLikes(firebaseUser.uid).then(setCommentLikes);
     } else {
       setIsFollowing(false);
     }
-  }, [firebaseUser, idea]);
+  }, [firebaseUser, rawIdea]);
 
   const similarIdeas = useMemo(() => {
-    if (!idea) return [];
-    return ideas
-      .filter((i) => i.id !== idea.id && i.category === idea.category)
-      .slice(0, 6);
-  }, [ideas, idea]);
+    if (!rawIdea) return [];
+    const sameContinent = ideas.filter(
+      (i) => i.id !== rawIdea.id && (i.continent === rawIdea.continent || i.category === rawIdea.category)
+    );
+    return sameContinent.slice(0, 6);
+  }, [ideas, rawIdea]);
 
   if (loading) {
     return (
@@ -123,14 +145,14 @@ export const IdeaDetailPage: React.FC = () => {
     );
   }
 
-  if (!idea) {
+  if (!idea || !rawIdea) {
     return (
       <main className="max-w-md mx-auto px-4 py-16">
         <EmptyState
           variant="search"
-          title="Idea no encontrada"
-          description="Es posible que haya sido eliminada o ya no esté disponible."
-          ctaLabel="Explorar ideas"
+          title={t('detail.notFoundTitle')}
+          description={t('detail.notFoundDesc')}
+          ctaLabel={t('search.explore')}
           ctaTo="/"
         />
       </main>
@@ -139,11 +161,15 @@ export const IdeaDetailPage: React.FC = () => {
 
   const isSaved = savedIds.has(idea.id);
   const isLiked = likedIds.has(idea.id);
-  const canDelete = Boolean(firebaseUser && (isAdmin || idea.authorId === firebaseUser.uid));
-  const isOwnIdea = Boolean(firebaseUser && idea.authorId === firebaseUser.uid);
+  const canDelete = Boolean(firebaseUser && (isAdmin || rawIdea.authorId === firebaseUser.uid));
+  const isOwnIdea = Boolean(firebaseUser && rawIdea.authorId === firebaseUser.uid);
+
+  const locationLine = [idea.country, idea.city]
+    .filter((v, idx, arr) => Boolean(v) && arr.indexOf(v) === idx)
+    .join(', ');
 
   const shareUrl = `${window.location.origin}/idea/${idea.id}`;
-  const shareText = `Mira esta idea en IdeaSearch: "${idea.title}" (${idea.category} · ${idea.city})\n${shareUrl}`;
+  const shareText = `${idea.title}${locationLine ? ` (${locationLine})` : ''} — IdeaSearch\n${shareUrl}`;
   const whatsappHref = `https://wa.me/?text=${encodeURIComponent(shareText)}`;
 
   const handleShare = async () => {
@@ -165,31 +191,31 @@ export const IdeaDetailPage: React.FC = () => {
 
   const handleSave = async () => {
     if (!profile) {
-      navigate('/login', { state: { reason: 'Crea tu cuenta para guardar esta idea' } });
+      navigate('/login', { state: { reason: t('auth.loginSub') } });
       return;
     }
-    const nowSaved = await handleToggleSave(idea);
+    const nowSaved = await handleToggleSave(rawIdea);
     if (nowSaved && boards.length > 0) setShowBoardPicker(true);
   };
 
   const handleLike = async () => {
     if (!profile) {
-      navigate('/login', { state: { reason: 'Crea tu cuenta para dar me gusta' } });
+      navigate('/login', { state: { reason: t('auth.loginSub') } });
       return;
     }
-    await handleToggleLike(idea);
+    await handleToggleLike(rawIdea);
   };
 
   const handleFollow = async () => {
     if (!profile) {
-      navigate('/login', { state: { reason: 'Inicia sesión para seguir a creadores' } });
+      navigate('/login', { state: { reason: t('auth.loginSub') } });
       return;
     }
     if (isOwnIdea) return;
     try {
-      const next = await toggleFollowUser(profile, idea.authorId, isFollowing);
+      const next = await toggleFollowUser(profile, rawIdea.authorId, isFollowing);
       setIsFollowing(next);
-      showToast(next ? `Ahora sigues a ${idea.authorName}` : 'Dejaste de seguir');
+      showToast(next ? `Ahora sigues a ${rawIdea.authorName}` : 'Dejaste de seguir');
     } catch {
       showToast('No se pudo actualizar el seguimiento');
     }
@@ -198,13 +224,13 @@ export const IdeaDetailPage: React.FC = () => {
   const submitComment = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) {
-      navigate('/login', { state: { reason: 'Inicia sesión para comentar' } });
+      navigate('/login', { state: { reason: t('auth.loginSub') } });
       return;
     }
     if (!commentText.trim()) return;
     setSendingComment(true);
     try {
-      const created = await addComment(profile, idea, commentText.trim());
+      const created = await addComment(profile, rawIdea, commentText.trim());
       setComments((prev) => [created, ...prev]);
       setCommentText('');
       showToast('Comentario publicado');
@@ -217,7 +243,7 @@ export const IdeaDetailPage: React.FC = () => {
 
   const handleDeleteComment = async (cmt: CommentItem) => {
     try {
-      await deleteComment(cmt.id, idea);
+      await deleteComment(cmt.id, rawIdea);
       setComments((prev) => prev.filter((c) => c.id !== cmt.id));
       showToast('Comentario eliminado');
     } catch {
@@ -254,7 +280,7 @@ export const IdeaDetailPage: React.FC = () => {
       return;
     }
     try {
-      await reportIdea(profile.uid, idea, reportReason);
+      await reportIdea(profile.uid, rawIdea, reportReason);
       setShowReport(false);
       showToast('Reporte enviado al equipo Admin');
     } catch {
@@ -262,34 +288,38 @@ export const IdeaDetailPage: React.FC = () => {
     }
   };
 
-  const handleDeleteIdea = async () => {
-    await deleteIdea(idea.id);
-    showToast('Idea eliminada');
-    await reloadIdeas();
-    navigate('/');
+  const confirmDeleteIdea = async () => {
+    setDeleting(true);
+    try {
+      await deleteIdea(rawIdea.id);
+      setShowDeleteConfirm(false);
+      showToast('Idea eliminada');
+      await reloadIdeas();
+      navigate('/');
+    } finally {
+      setDeleting(false);
+    }
   };
 
-  const displayImage = fullImage || idea.imageUrl;
+  const displayImage = fullImage || rawIdea.imageUrl;
 
   return (
     <main className="max-w-5xl mx-auto px-3.5 md:px-6 pt-3 pb-28 md:pb-14">
       <article className="bg-[#121212] border border-white/[0.06] rounded-[28px] overflow-hidden md:grid md:grid-cols-[1.15fr_1fr]">
-        {/* Large photo with overlay actions matching Lámina 02 */}
         <div className="relative bg-[#0E0E0E]">
           <SmartImage
             src={displayImage}
-            fallbackSrc={idea.fallbackImageUrl}
+            fallbackSrc={rawIdea.fallbackImageUrl}
             alt={idea.title}
             loading="eager"
             containerClassName="w-full aspect-[3/4] md:h-full md:min-h-[540px]"
             className="w-full h-full object-cover"
           />
 
-          {/* Top overlay bar */}
           <div className="absolute top-3 inset-x-3 flex items-center justify-between">
             <button
               onClick={() => navigate(-1)}
-              aria-label="Volver"
+              aria-label={t('common.back')}
               className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md text-white flex items-center justify-center"
             >
               <ArrowLeft className="w-5 h-5" />
@@ -297,7 +327,7 @@ export const IdeaDetailPage: React.FC = () => {
             <div className="flex items-center gap-2">
               <button
                 onClick={handleSave}
-                aria-label="Guardar"
+                aria-label={t('detail.save')}
                 className={`w-10 h-10 rounded-full backdrop-blur-md flex items-center justify-center ${
                   isSaved ? 'bg-[#D4AF37] text-[#0A0A0A]' : 'bg-black/55 text-white'
                 }`}
@@ -306,7 +336,7 @@ export const IdeaDetailPage: React.FC = () => {
               </button>
               <button
                 onClick={handleShare}
-                aria-label="Compartir"
+                aria-label={t('detail.share')}
                 className="w-10 h-10 rounded-full bg-black/55 backdrop-blur-md text-white flex items-center justify-center"
               >
                 <Share2 className="w-4 h-4" />
@@ -314,69 +344,76 @@ export const IdeaDetailPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Golden category pill over photo bottom-left */}
           <div className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-[#0A0A0A]/80 border border-[#D4AF37]/50 backdrop-blur-md px-3.5 py-1.5 text-xs font-medium text-[#F5E09B]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#D4AF37]" />
             <span>
-              {idea.category}
+              {idea.continent ? translateContinent(idea.continent) : t(`cat.${idea.category}`)}
               {idea.subcategory ? ` • ${idea.subcategory}` : ''}
             </span>
           </div>
         </div>
 
-        {/* Details Panel */}
         <div className="p-5 md:p-7 flex flex-col justify-between gap-6">
           <div>
+            {locationLine && (
+              <p className="inline-flex items-center gap-1 text-xs font-medium text-[#D4AF37] mb-2">
+                <MapPin className="w-3.5 h-3.5" />
+                <span>{locationLine}</span>
+              </p>
+            )}
             <h1 className="font-display text-3xl md:text-4xl font-bold text-white leading-tight mb-2.5">
               {idea.title}
             </h1>
-            <p className="text-sm text-[#CFCFCF] leading-relaxed mb-5">
+            <p className="text-sm text-[#CFCFCF] leading-relaxed mb-4">
               {idea.description}
             </p>
+            {idea.isSeed && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#D4AF37]/12 border border-[#D4AF37]/30 px-2.5 py-1 text-[11px] font-medium text-[#F5E09B] mb-4">
+                {t('detail.demoBadge')}
+              </span>
+            )}
 
-            {/* Stats row matching Lámina 02 */}
             <div className="grid grid-cols-3 gap-2 py-3.5 border-y border-white/[0.08] mb-5 text-center">
               <button onClick={handleLike} className="flex flex-col items-center">
                 <span className={`inline-flex items-center gap-1 text-sm font-semibold tabular-nums ${isLiked ? 'text-[#D4AF37]' : 'text-white'}`}>
                   <Heart className="w-4 h-4" fill={isLiked ? 'currentColor' : 'none'} />
-                  {formatCompactNumber(idea.savesCount || idea.likesCount || 0)}
+                  {formatCompactNumber(rawIdea.savesCount || rawIdea.likesCount || 0, lang)}
                 </span>
-                <span className="text-[11px] text-[#A3A3A3] mt-0.5">Guardados</span>
+                <span className="text-[11px] text-[#A3A3A3] mt-0.5">{t('detail.saves')}</span>
               </button>
               <div className="flex flex-col items-center">
                 <span className="inline-flex items-center gap-1 text-sm font-semibold text-white tabular-nums">
                   <Eye className="w-4 h-4 text-[#D4AF37]" />
-                  {formatCompactNumber(idea.viewsCount || 120)}
+                  {formatCompactNumber(rawIdea.viewsCount || 0, lang)}
                 </span>
-                <span className="text-[11px] text-[#A3A3A3] mt-0.5">Vistas</span>
+                <span className="text-[11px] text-[#A3A3A3] mt-0.5">{t('detail.views')}</span>
               </div>
               <button onClick={handleShare} className="flex flex-col items-center">
                 <span className="inline-flex items-center gap-1 text-sm font-semibold text-white">
                   <Share2 className="w-4 h-4 text-[#D4AF37]" />
-                  Enviar
+                  {t('detail.send')}
                 </span>
-                <span className="text-[11px] text-[#A3A3A3] mt-0.5">Compartir</span>
+                <span className="text-[11px] text-[#A3A3A3] mt-0.5">{t('detail.share')}</span>
               </button>
             </div>
 
-            {/* Author row */}
             <div className="flex items-center gap-3 mb-5">
-              <Link to={idea.authorId === 'ideasearch_oficial' ? '/perfil' : `/usuario/${idea.authorId}`}>
+              <Link to={rawIdea.authorId === 'ideasearch_oficial' ? '/perfil' : `/usuario/${rawIdea.authorId}`}>
                 <img
-                  src={idea.authorAvatar || '/logo-sm.webp'}
-                  alt={idea.authorName}
+                  src={rawIdea.authorAvatar || '/logo-sm.webp'}
+                  alt={rawIdea.authorName}
                   className="w-11 h-11 rounded-full object-cover border border-[#D4AF37]/40"
                 />
               </Link>
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1">
                   <p className="text-sm font-semibold text-white truncate">
-                    {idea.authorName}
+                    {rawIdea.authorName}
                   </p>
-                  <VerifiedBadge verified={idea.authorVerified} />
+                  <VerifiedBadge verified={rawIdea.authorVerified} />
                 </div>
                 <p className="text-xs text-[#A3A3A3] truncate">
-                  {idea.city} • {idea.authorUsername}
+                  {locationLine || rawIdea.city} • {rawIdea.authorUsername}
                 </p>
               </div>
               {!isOwnIdea && (
@@ -388,13 +425,12 @@ export const IdeaDetailPage: React.FC = () => {
                       : 'border border-[#D4AF37]/60 text-white hover:bg-[#D4AF37] hover:text-[#0A0A0A]'
                   }`}
                 >
-                  {isFollowing ? 'Siguiendo' : 'Seguir'}
+                  {isFollowing ? t('detail.following') : t('detail.follow')}
                 </button>
               )}
             </div>
           </div>
 
-          {/* CTA Buttons matching Lámina 02 */}
           <div className="space-y-2.5">
             <div className="grid grid-cols-2 gap-3">
               <button
@@ -406,7 +442,7 @@ export const IdeaDetailPage: React.FC = () => {
                 }`}
               >
                 <Bookmark className="w-4 h-4" fill={isSaved ? 'currentColor' : 'none'} />
-                <span>{isSaved ? 'Guardada' : 'Guardar'}</span>
+                <span>{isSaved ? t('detail.saved') : t('detail.save')}</span>
               </button>
 
               <button
@@ -414,7 +450,7 @@ export const IdeaDetailPage: React.FC = () => {
                 className="h-12 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/40 text-white font-semibold text-sm flex items-center justify-center gap-2 hover:border-[#D4AF37]"
               >
                 <Share2 className="w-4 h-4 text-[#D4AF37]" />
-                <span>Compartir</span>
+                <span>{t('detail.share')}</span>
               </button>
             </div>
 
@@ -426,13 +462,13 @@ export const IdeaDetailPage: React.FC = () => {
                 className="flex-1 h-11 rounded-2xl bg-[#16291D] border border-[#2C6B42]/60 text-[#7CE59B] text-xs font-semibold flex items-center justify-center gap-2"
               >
                 <MessageCircle className="w-4 h-4" />
-                <span>Compartir por WhatsApp</span>
+                <span>{t('detail.whatsapp')}</span>
               </a>
 
               {firebaseUser && (
                 <button
                   onClick={() => setShowBoardPicker(true)}
-                  aria-label="Elegir tablero"
+                  aria-label={t('detail.chooseBoard')}
                   className="w-11 h-11 rounded-2xl bg-[#1A1A1A] border border-white/10 text-[#D4AF37] flex items-center justify-center shrink-0"
                 >
                   <FolderPlus className="w-4 h-4" />
@@ -441,7 +477,7 @@ export const IdeaDetailPage: React.FC = () => {
 
               <button
                 onClick={() => (firebaseUser ? setShowReport(true) : navigate('/login'))}
-                aria-label="Reportar idea"
+                aria-label={t('detail.report')}
                 className="w-11 h-11 rounded-2xl bg-[#1A1A1A] border border-white/10 text-white/60 hover:text-amber-400 flex items-center justify-center shrink-0"
               >
                 <Flag className="w-4 h-4" />
@@ -449,8 +485,8 @@ export const IdeaDetailPage: React.FC = () => {
 
               {canDelete && (
                 <button
-                  onClick={handleDeleteIdea}
-                  aria-label="Eliminar idea"
+                  onClick={() => setShowDeleteConfirm(true)}
+                  aria-label={t('detail.delete')}
                   className="w-11 h-11 rounded-2xl bg-red-500/10 text-red-400 flex items-center justify-center shrink-0"
                 >
                   <Trash2 className="w-4 h-4" />
@@ -461,11 +497,10 @@ export const IdeaDetailPage: React.FC = () => {
         </div>
       </article>
 
-      {/* REAL COMMENTS SECTION matching Lámina 10 */}
       <section className="mt-8 bg-[#121212] border border-white/[0.06] rounded-[24px] p-5 md:p-6">
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-heading text-lg font-semibold text-white">
-            Comentarios ({comments.length})
+            {t('detail.comments')} ({comments.length})
           </h2>
         </div>
 
@@ -481,7 +516,7 @@ export const IdeaDetailPage: React.FC = () => {
             onChange={(e) => setCommentText(e.target.value)}
             maxLength={500}
             placeholder={
-              firebaseUser ? 'Escribe un comentario...' : 'Inicia sesión para comentar...'
+              firebaseUser ? t('detail.commentPlaceholder') : t('detail.loginToComment')
             }
             className="flex-1 h-11 rounded-full bg-[#1A1A1A] border border-white/15 px-4 text-sm text-white placeholder:text-[#A3A3A3] focus:outline-none focus:border-[#D4AF37]"
           />
@@ -491,7 +526,7 @@ export const IdeaDetailPage: React.FC = () => {
             className="h-11 px-4 rounded-full bg-gold-gradient text-[#0A0A0A] text-xs font-semibold flex items-center gap-1.5 disabled:opacity-50 shrink-0"
           >
             <Send className="w-3.5 h-3.5" />
-            <span>Enviar</span>
+            <span>{t('detail.send')}</span>
           </button>
         </form>
 
@@ -515,7 +550,7 @@ export const IdeaDetailPage: React.FC = () => {
                     <div className="flex items-center gap-2 text-xs">
                       <span className="font-semibold text-white">{cmt.authorName}</span>
                       <span className="text-[#A3A3A3]">
-                        {formatRelativeTime(cmt.createdAt)}
+                        {formatRelativeTime(cmt.createdAt, lang)}
                       </span>
                     </div>
                     <p className="text-sm text-white/85 mt-0.5 leading-snug break-words">
@@ -538,7 +573,7 @@ export const IdeaDetailPage: React.FC = () => {
                     {canDel && (
                       <button
                         onClick={() => handleDeleteComment(cmt)}
-                        aria-label="Borrar comentario"
+                        aria-label={t('common.delete')}
                         className="p-1.5 text-white/40 hover:text-red-400"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -552,11 +587,10 @@ export const IdeaDetailPage: React.FC = () => {
         )}
       </section>
 
-      {/* También te puede gustar */}
       {similarIdeas.length > 0 && (
         <section className="mt-9">
           <h2 className="font-display text-xl font-bold text-white mb-4">
-            También te puede gustar
+            {t('detail.related')}
           </h2>
           <div className="masonry-grid">
             {similarIdeas.map((item) => (
@@ -566,7 +600,7 @@ export const IdeaDetailPage: React.FC = () => {
         </section>
       )}
 
-      {/* Board picker modal */}
+      {/* Board picker modal with live savedIdeas counts */}
       {showBoardPicker && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-4"
@@ -578,27 +612,32 @@ export const IdeaDetailPage: React.FC = () => {
           >
             <div className="flex items-center justify-between mb-4">
               <h3 className="font-display text-lg font-bold text-[#D4AF37]">
-                Guardar en tablero
+                {t('detail.saveToBoard')}
               </h3>
               <button onClick={() => setShowBoardPicker(false)}>
                 <X className="w-5 h-5 text-white/70" />
               </button>
             </div>
             <div className="space-y-2 max-h-48 overflow-y-auto mb-4">
-              {boards.map((b) => (
-                <button
-                  key={b.id}
-                  onClick={async () => {
-                    if (!isSaved) await handleToggleSave(idea, b.id);
-                    else await handleAssignBoard(idea.id, b.id, idea.imageUrl);
-                    setShowBoardPicker(false);
-                  }}
-                  className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-[#111111] hover:border-[#D4AF37]/40 border border-white/5 text-left"
-                >
-                  <span className="text-sm font-medium text-white truncate">{b.name}</span>
-                  <span className="text-xs text-[#A3A3A3] tabular-nums">{b.ideasCount} ideas</span>
-                </button>
-              ))}
+              {boards.map((b) => {
+                const liveCount = savedIdeas.filter((s) => s.boardId === b.id).length;
+                return (
+                  <button
+                    key={b.id}
+                    onClick={async () => {
+                      if (!isSaved) await handleToggleSave(rawIdea, b.id);
+                      else await handleAssignBoard(rawIdea.id, b.id, rawIdea.imageUrl);
+                      setShowBoardPicker(false);
+                    }}
+                    className="w-full flex items-center justify-between px-4 py-3 rounded-2xl bg-[#111111] hover:border-[#D4AF37]/40 border border-white/5 text-left"
+                  >
+                    <span className="text-sm font-medium text-white truncate">{b.name}</span>
+                    <span className="text-xs text-[#A3A3A3] tabular-nums">
+                      {liveCount} {t('search.ideasCount')}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
             <form
               onSubmit={async (e) => {
@@ -606,8 +645,8 @@ export const IdeaDetailPage: React.FC = () => {
                 if (!newBoardName.trim()) return;
                 const b = await handleCreateBoard(newBoardName.trim());
                 if (b) {
-                  if (!isSaved) await handleToggleSave(idea, b.id);
-                  else await handleAssignBoard(idea.id, b.id, idea.imageUrl);
+                  if (!isSaved) await handleToggleSave(rawIdea, b.id);
+                  else await handleAssignBoard(rawIdea.id, b.id, rawIdea.imageUrl);
                   setNewBoardName('');
                   setShowBoardPicker(false);
                 }
@@ -618,14 +657,14 @@ export const IdeaDetailPage: React.FC = () => {
                 type="text"
                 value={newBoardName}
                 onChange={(e) => setNewBoardName(e.target.value)}
-                placeholder="Nuevo tablero..."
+                placeholder={t('detail.newBoard')}
                 className="flex-1 h-11 rounded-2xl bg-[#0A0A0A] border border-white/15 px-4 text-sm text-white"
               />
               <button
                 type="submit"
                 className="bg-gold-gradient text-[#0A0A0A] text-xs font-semibold px-4 rounded-2xl"
               >
-                Crear
+                {t('detail.create')}
               </button>
             </form>
           </div>
@@ -644,7 +683,7 @@ export const IdeaDetailPage: React.FC = () => {
             className="w-full max-w-sm rounded-3xl bg-[#1A1A1A] border border-white/10 p-6 space-y-4"
           >
             <h3 className="font-display text-lg font-bold text-[#D4AF37]">
-              Reportar idea
+              {t('detail.report')}
             </h3>
             <select
               value={reportReason}
@@ -662,18 +701,26 @@ export const IdeaDetailPage: React.FC = () => {
                 onClick={() => setShowReport(false)}
                 className="flex-1 h-11 rounded-2xl bg-white/10 text-sm text-white"
               >
-                Cancelar
+                {t('common.cancel')}
               </button>
               <button
                 type="submit"
                 className="flex-1 h-11 rounded-2xl bg-gold-gradient text-[#0A0A0A] text-sm font-semibold"
               >
-                Enviar reporte
+                {t('detail.sendReport')}
               </button>
             </div>
           </form>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        open={showDeleteConfirm}
+        itemName={idea.title}
+        loading={deleting}
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={confirmDeleteIdea}
+      />
     </main>
   );
 };

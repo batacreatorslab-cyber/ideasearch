@@ -12,9 +12,11 @@ import {
   Users,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { ConfirmDeleteModal } from '../components/ConfirmDeleteModal';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { useAuth } from '../contexts/AuthContext';
 import { useIdeas } from '../contexts/IdeasContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   deleteIdea,
   fetchAdminStats,
@@ -31,6 +33,7 @@ import { formatCompactNumber } from '../utils/format';
 export const AdminPage: React.FC = () => {
   const { profile, isAdmin, authReady } = useAuth();
   const { reloadIdeas, showToast } = useIdeas();
+  const { lang, t } = useLanguage();
 
   const [stats, setStats] = useState({ totalUsers: 0, totalIdeas: 0, totalSaves: 0, totalReports: 0 });
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -38,6 +41,8 @@ export const AdminPage: React.FC = () => {
   const [seedStatus, setSeedStatus] = useState<SeedStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [reportToDelete, setReportToDelete] = useState<ReportItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     if (!isAdmin) return;
@@ -78,7 +83,7 @@ export const AdminPage: React.FC = () => {
           <ShieldAlert className="w-8 h-8 text-red-400" />
         </div>
         <h1 className="font-display text-2xl font-bold text-white mb-2">
-          Solo administradores
+          {t('admin.onlyTitle')}
         </h1>
         <p className="text-sm text-[#A3A3A3] mb-6 leading-relaxed">
           Esta sección requiere <code className="text-[#D4AF37]">role: "admin"</code> en tu documento de Firestore.
@@ -87,7 +92,7 @@ export const AdminPage: React.FC = () => {
           to="/"
           className="inline-flex items-center justify-center bg-gold-gradient text-[#0A0A0A] font-semibold text-sm px-6 py-3 rounded-2xl"
         >
-          Volver al inicio
+          {t('common.back')}
         </Link>
       </main>
     );
@@ -99,7 +104,7 @@ export const AdminPage: React.FC = () => {
       const res = await seedSampleIdeasOnce(profile);
       showToast(
         res.alreadySeeded
-          ? 'Las ideas semilla ya estaban cargadas'
+          ? t('admin.seededDone')
           : `Se cargaron ${res.inserted} ideas semilla sin duplicar`
       );
       await Promise.all([load(), reloadIdeas()]);
@@ -129,25 +134,31 @@ export const AdminPage: React.FC = () => {
     showToast('Reporte aprobado / cerrado');
   };
 
-  const handleDeleteReported = async (rep: ReportItem) => {
-    await deleteIdea(rep.ideaId);
-    await resolveReport(rep.id);
-    setReports((prev) => prev.filter((r) => r.id !== rep.id));
-    setStats((s) => ({
-      ...s,
-      totalIdeas: Math.max(0, s.totalIdeas - 1),
-      totalReports: Math.max(0, s.totalReports - 1),
-    }));
-    await reloadIdeas();
-    showToast('Idea eliminada');
+  const confirmDeleteReported = async () => {
+    if (!reportToDelete) return;
+    setDeleting(true);
+    try {
+      await deleteIdea(reportToDelete.ideaId);
+      await resolveReport(reportToDelete.id);
+      setReports((prev) => prev.filter((r) => r.id !== reportToDelete.id));
+      setStats((s) => ({
+        ...s,
+        totalIdeas: Math.max(0, s.totalIdeas - 1),
+        totalReports: Math.max(0, s.totalReports - 1),
+      }));
+      await reloadIdeas();
+      setReportToDelete(null);
+      showToast('Idea eliminada');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
     <main className="max-w-5xl mx-auto px-4 md:px-6 pt-5 pb-28 md:pb-14">
-      {/* Header with ADMIN badge matching Lámina 08 */}
       <div className="flex items-center justify-between gap-3 mb-6">
         <h1 className="font-display text-2xl md:text-3xl font-bold text-white">
-          Panel Admin
+          {t('admin.title')}
         </h1>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-gold-gradient text-[#0A0A0A] text-xs font-bold px-3.5 py-1.5">
           <Shield className="w-3.5 h-3.5" />
@@ -155,13 +166,13 @@ export const AdminPage: React.FC = () => {
         </span>
       </div>
 
-      {/* 4 Stats cards matching Lámina 08 */}
+      {/* 4 Stats cards */}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
         {[
-          { label: 'Usuarios', value: stats.totalUsers, Icon: Users },
-          { label: 'Ideas', value: stats.totalIdeas, Icon: Lightbulb },
-          { label: 'Guardados', value: stats.totalSaves, Icon: Bookmark },
-          { label: 'Reportes', value: stats.totalReports, Icon: Flag },
+          { label: t('admin.users'), value: stats.totalUsers, Icon: Users },
+          { label: t('admin.ideas'), value: stats.totalIdeas, Icon: Lightbulb },
+          { label: t('admin.saves'), value: stats.totalSaves, Icon: Bookmark },
+          { label: t('admin.reports'), value: stats.totalReports, Icon: Flag },
         ].map(({ label, value, Icon }) => (
           <div
             key={label}
@@ -169,7 +180,7 @@ export const AdminPage: React.FC = () => {
           >
             <Icon className="w-5 h-5 text-[#D4AF37] mb-2" />
             <p className="font-heading text-2xl font-bold text-white tabular-nums">
-              {formatCompactNumber(value)}
+              {formatCompactNumber(value, lang)}
             </p>
             <p className="text-xs text-[#A3A3A3] mt-0.5">{label}</p>
           </div>
@@ -185,8 +196,10 @@ export const AdminPage: React.FC = () => {
           {/* Users list */}
           <section>
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-semibold text-white">Usuarios</h2>
-              <span className="text-xs text-[#D4AF37]">{users.length} registrados</span>
+              <h2 className="text-base font-semibold text-white">{t('admin.users')}</h2>
+              <span className="text-xs text-[#D4AF37]">
+                {users.length} {t('admin.registered')}
+              </span>
             </div>
             <div className="space-y-2.5">
               {users.map((u) => (
@@ -205,7 +218,7 @@ export const AdminPage: React.FC = () => {
                       <VerifiedBadge verified={u.verified} role={u.role} />
                     </div>
                     <p className="text-xs text-[#A3A3A3] truncate">
-                      {u.username} • {u.city}
+                      {u.username} • {u.city || 'Global'}
                     </p>
                   </div>
                   <button
@@ -216,7 +229,7 @@ export const AdminPage: React.FC = () => {
                         : 'bg-white/10 text-white/80 hover:bg-[#D4AF37] hover:text-[#0A0A0A]'
                     }`}
                   >
-                    {u.verified ? 'Quitar check' : 'Verificar'}
+                    {u.verified ? t('admin.unverify') : t('admin.verify')}
                   </button>
                 </div>
               ))}
@@ -228,13 +241,13 @@ export const AdminPage: React.FC = () => {
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-base font-semibold text-white flex items-center gap-1.5">
                 <Flag className="w-4 h-4 text-[#D4AF37]" />
-                <span>Ideas reportadas</span>
+                <span>{t('admin.reported')}</span>
               </h2>
             </div>
 
             {reports.length === 0 ? (
               <div className="rounded-2xl bg-[#1A1A1A] border border-white/[0.06] px-4 py-6 text-center text-sm text-[#A3A3A3]">
-                No hay ideas reportadas pendientes.
+                {t('admin.noReports')}
               </div>
             ) : (
               <div className="space-y-3">
@@ -258,14 +271,14 @@ export const AdminPage: React.FC = () => {
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-semibold"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Aprobar</span>
+                        <span>{t('admin.approve')}</span>
                       </button>
                       <button
-                        onClick={() => handleDeleteReported(rep)}
+                        onClick={() => setReportToDelete(rep)}
                         className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-red-500/15 text-red-300 text-xs font-semibold"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
-                        <span>Borrar</span>
+                        <span>{t('admin.delete')}</span>
                       </button>
                     </div>
                   </div>
@@ -274,7 +287,7 @@ export const AdminPage: React.FC = () => {
             )}
           </section>
 
-          {/* Load seed button matching Lámina 08 */}
+          {/* Load seed button */}
           <button
             onClick={handleSeed}
             disabled={seeding || Boolean(seedStatus?.seeded)}
@@ -286,11 +299,19 @@ export const AdminPage: React.FC = () => {
               <Upload className="w-4 h-4" />
             )}
             <span>
-              {seedStatus?.seeded ? 'Ideas semilla ya cargadas' : 'Cargar ideas semilla'}
+              {seedStatus?.seeded ? t('admin.seededDone') : t('admin.seedBtn')}
             </span>
           </button>
         </div>
       )}
+
+      <ConfirmDeleteModal
+        open={Boolean(reportToDelete)}
+        itemName={reportToDelete?.ideaTitle}
+        loading={deleting}
+        onCancel={() => setReportToDelete(null)}
+        onConfirm={confirmDeleteReported}
+      />
     </main>
   );
 };

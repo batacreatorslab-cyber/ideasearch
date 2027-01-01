@@ -5,14 +5,16 @@ import { EmptyState } from '../components/EmptyState';
 import { IdeaCard } from '../components/IdeaCard';
 import { SmartImage } from '../components/SmartImage';
 import { useIdeas } from '../contexts/IdeasContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { CATEGORY_META } from '../types';
 import { formatCompactNumber } from '../utils/format';
 import { matchesSearch } from '../utils/search';
 
-const DEFAULT_RECENTS = ['pagne', 'trenzas fulani', 'decoración'];
+const DEFAULT_RECENTS = ['Kioto', 'safari', 'ramen', 'tecnología'];
 
 export const SearchPage: React.FC = () => {
   const { ideas } = useIdeas();
+  const { lang, t, translateIdea } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const [queryText, setQueryText] = useState(searchParams.get('q') || '');
   const [activeCat, setActiveCat] = useState(searchParams.get('cat') || '');
@@ -43,16 +45,22 @@ export const SearchPage: React.FC = () => {
   };
 
   const trending = useMemo(
-    () => [...ideas].sort((a, b) => (b.viewsCount || 0) - (a.viewsCount || 0)).slice(0, 4),
-    [ideas]
+    () =>
+      [...ideas]
+        .sort((a, b) => (b.viewsCount || 0) - (a.viewsCount || 0))
+        .slice(0, 4)
+        .map(translateIdea),
+    [ideas, translateIdea]
   );
 
   const filteredIdeas = useMemo(() => {
-    return ideas.filter((idea) => {
-      const catOk = !activeCat || idea.category === activeCat;
-      return catOk && matchesSearch(idea, queryText);
+    return ideas.filter((raw) => {
+      const tr = translateIdea(raw);
+      const catOk = !activeCat || raw.category === activeCat;
+      const extra = `${tr.title} ${tr.description} ${tr.country || ''} ${tr.subcategory || ''}`;
+      return catOk && matchesSearch(raw, queryText, extra);
     });
-  }, [ideas, queryText, activeCat]);
+  }, [ideas, queryText, activeCat, translateIdea]);
 
   const applyQuery = (val: string) => {
     setQueryText(val);
@@ -81,7 +89,6 @@ export const SearchPage: React.FC = () => {
 
   return (
     <main className="max-w-7xl mx-auto px-4 md:px-6 pt-4 pb-24 md:pb-12">
-      {/* Search Bar matching Lámina 06 */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -94,14 +101,14 @@ export const SearchPage: React.FC = () => {
           type="search"
           value={queryText}
           onChange={(e) => applyQuery(e.target.value)}
-          placeholder="Busca ideas..."
+          placeholder={t('home.searchPlaceholder')}
           className="w-full h-12 rounded-2xl bg-[#1A1A1A] border border-[#D4AF37]/30 pl-12 pr-12 text-sm text-white placeholder:text-[#A3A3A3] focus:outline-none focus:border-[#D4AF37]"
         />
         {isFiltering ? (
           <button
             type="button"
             onClick={clearAll}
-            aria-label="Limpiar búsqueda"
+            aria-label={t('home.clearSearch')}
             className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center text-white/70 hover:text-white"
           >
             <X className="w-4 h-4" />
@@ -111,11 +118,10 @@ export const SearchPage: React.FC = () => {
         )}
       </form>
 
-      {/* Recent searches */}
       {recents.length > 0 && (
         <section className="mb-6">
           <div className="flex items-center justify-between mb-2.5">
-            <h2 className="text-sm font-semibold text-white">Búsquedas recientes</h2>
+            <h2 className="text-sm font-semibold text-white">{t('search.recent')}</h2>
             <button
               onClick={() => {
                 setRecents([]);
@@ -123,7 +129,7 @@ export const SearchPage: React.FC = () => {
               }}
               className="text-xs font-medium text-[#D4AF37] hover:underline"
             >
-              Borrar
+              {t('search.clear')}
             </button>
           </div>
           <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
@@ -143,40 +149,41 @@ export const SearchPage: React.FC = () => {
 
       {!isFiltering ? (
         <>
-          {/* Category image grid matching Lámina 06 */}
           <section className="mb-8">
             <div className="flex items-center justify-between mb-3">
-              <h2 className="text-base font-semibold text-white">Categorías</h2>
-              <span className="text-xs text-[#D4AF37]">Explorar</span>
+              <h2 className="text-base font-semibold text-white">{t('search.categories')}</h2>
+              <span className="text-xs text-[#D4AF37]">{t('search.explore')}</span>
             </div>
             <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-              {CATEGORY_META.slice(0, 6).map((cat) => (
-                <button
-                  key={cat.id}
-                  onClick={() => selectCategory(cat.id)}
-                  className="relative rounded-2xl overflow-hidden aspect-[4/3] text-left group border border-white/10 hover:border-[#D4AF37]/60 transition-colors"
-                >
-                  <SmartImage
-                    src={cat.image}
-                    alt={cat.shortLabel}
-                    containerClassName="absolute inset-0 w-full h-full"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
-                  <span className="relative z-10 h-full flex items-end p-2.5 text-xs font-semibold text-white leading-tight">
-                    {cat.shortLabel}
-                  </span>
-                </button>
-              ))}
+              {CATEGORY_META.slice(0, 6).map((cat) => {
+                const label = t(`cat.${cat.id}`);
+                return (
+                  <button
+                    key={cat.id}
+                    onClick={() => selectCategory(cat.id)}
+                    className="relative rounded-2xl overflow-hidden aspect-[4/3] text-left group border border-white/10 hover:border-[#D4AF37]/60 transition-colors"
+                  >
+                    <SmartImage
+                      src={cat.image}
+                      alt={label}
+                      containerClassName="absolute inset-0 w-full h-full"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+                    <span className="relative z-10 h-full flex items-end p-2.5 text-xs font-semibold text-white leading-tight">
+                      {label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </section>
 
-          {/* Tendencias en Bata numbered list matching Lámina 06 */}
           <section className="mb-8">
             <div className="flex items-center justify-between mb-3">
               <h2 className="text-base font-semibold text-white flex items-center gap-1.5">
                 <Flame className="w-4 h-4 text-[#D4AF37]" />
-                <span>Tendencias en Bata</span>
+                <span>{t('search.trending')}</span>
               </h2>
             </div>
             <div className="space-y-2.5">
@@ -201,7 +208,7 @@ export const SearchPage: React.FC = () => {
                       {item.title}
                     </p>
                     <p className="text-xs text-[#A3A3A3] tabular-nums">
-                      {formatCompactNumber(item.viewsCount || item.savesCount || 1200)} vistas
+                      {formatCompactNumber(item.viewsCount || item.savesCount || 0, lang)} {t('search.views')}
                     </p>
                   </div>
                   <TrendingUp className="w-4 h-4 text-[#D4AF37] shrink-0 mr-1" />
@@ -214,17 +221,17 @@ export const SearchPage: React.FC = () => {
         <section>
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-base font-semibold text-white">
-              Resultados{activeCat ? ` en ${activeCat}` : ''}
+              {t('search.results')}{activeCat ? ` · ${t(`cat.${activeCat}`)}` : ''}
             </h2>
             <span className="text-xs text-[#A3A3A3] tabular-nums">
-              {filteredIdeas.length} ideas
+              {filteredIdeas.length} {t('search.ideasCount')}
             </span>
           </div>
 
           {filteredIdeas.length === 0 ? (
             <EmptyState
               variant="search"
-              ctaLabel="Limpiar filtros"
+              ctaLabel={t('search.clearFilters')}
               onCtaClick={clearAll}
             />
           ) : (

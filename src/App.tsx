@@ -8,6 +8,7 @@ import { SplashScreen } from './components/SplashScreen';
 import { TopHeader } from './components/TopHeader';
 import { AuthProvider } from './contexts/AuthContext';
 import { IdeasProvider, useIdeas } from './contexts/IdeasContext';
+import { LanguageProvider } from './contexts/LanguageContext';
 import { HomePage } from './pages/HomePage';
 import { IdeaDetailPage } from './pages/IdeaDetailPage';
 import { SearchPage } from './pages/SearchPage';
@@ -133,13 +134,15 @@ const AppShell: React.FC = () => {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AuthProvider>
-        <IdeasProvider>
-          <BrowserRouter>
-            <AppShell />
-          </BrowserRouter>
-        </IdeasProvider>
-      </AuthProvider>
+      <LanguageProvider>
+        <AuthProvider>
+          <IdeasProvider>
+            <BrowserRouter>
+              <AppShell />
+            </BrowserRouter>
+          </IdeasProvider>
+        </AuthProvider>
+      </LanguageProvider>
     </ErrorBoundary>
   );
 }

@@ -20,6 +20,7 @@ import {
   Board,
   Category,
   CommentItem,
+  Continent,
   Idea,
   IdeaStatus,
   NotificationItem,
@@ -143,6 +144,8 @@ export interface CreateIdeaPayload {
   description: string;
   category: Category;
   subcategory: string;
+  continent?: Continent;
+  country?: string;
   city: string;
   thumbUrl: string;
   fullMediaUrl?: string;
@@ -164,7 +167,9 @@ export async function createIdea(
     description: input.description.trim().slice(0, 600),
     category: input.category,
     subcategory: input.subcategory.trim().slice(0, 60),
-    city: (input.city || 'Bata').trim().slice(0, 80),
+    continent: (input.continent || 'África') as Continent,
+    country: (input.country || '').trim().slice(0, 80),
+    city: (input.city || '').trim().slice(0, 80),
     imageUrl: input.thumbUrl.slice(0, 45000),
     fallbackImageUrl: CATEGORY_FALLBACKS[input.category],
     hasMedia: hasSeparateMedia,
@@ -357,7 +362,8 @@ export async function toggleSaveIdea(
   actor: UserProfile,
   idea: Idea,
   boardId = '',
-  isCurrentlySaved = false
+  isCurrentlySaved = false,
+  prevBoardId = ''
 ): Promise<boolean> {
   const saveId = `${actor.uid}_${idea.id}`;
   try {
@@ -366,6 +372,12 @@ export async function toggleSaveIdea(
       if (!idea.isSeed) {
         await updateDoc(doc(db, 'ideas', idea.id), {
           savesCount: increment(-1),
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+      if (prevBoardId) {
+        await updateDoc(doc(db, 'boards', prevBoardId), {
+          ideasCount: increment(-1),
           updatedAt: serverTimestamp(),
         }).catch(() => {});
       }
@@ -420,17 +432,26 @@ export async function toggleSaveIdea(
 
 export async function assignSavedToBoard(
   saveId: string,
-  boardId: string,
+  prevBoardId: string,
+  newBoardId: string,
   ideaImageUrl: string
-): Promise<void> {
-  await updateDoc(doc(db, 'savedIdeas', saveId), { boardId });
-  if (boardId) {
-    await updateDoc(doc(db, 'boards', boardId), {
+): Promise<boolean> {
+  if (prevBoardId === newBoardId) return false;
+  await updateDoc(doc(db, 'savedIdeas', saveId), { boardId: newBoardId });
+  if (prevBoardId) {
+    await updateDoc(doc(db, 'boards', prevBoardId), {
+      ideasCount: increment(-1),
+      updatedAt: serverTimestamp(),
+    }).catch(() => {});
+  }
+  if (newBoardId) {
+    await updateDoc(doc(db, 'boards', newBoardId), {
       coverUrl: ideaImageUrl.slice(0, 45000),
       ideasCount: increment(1),
       updatedAt: serverTimestamp(),
     }).catch(() => {});
   }
+  return true;
 }
 
 // FOLLOWS
@@ -715,6 +736,8 @@ export async function seedSampleIdeasOnce(adminProfile: UserProfile): Promise<{
         description: item.description,
         category: item.category,
         subcategory: item.subcategory,
+        continent: item.continent,
+        country: item.country,
         city: item.city,
         imageUrl: item.imageUrl,
         fallbackImageUrl: item.fallbackImageUrl,
@@ -722,7 +745,7 @@ export async function seedSampleIdeasOnce(adminProfile: UserProfile): Promise<{
         boardId: '',
         authorId: adminProfile.uid,
         authorName: 'IdeaSearch Oficial',
-        authorUsername: '@ideasearch_admin',
+        authorUsername: '@ideasearch',
         authorAvatar: '/logo-sm.webp',
         authorVerified: true,
         status: 'approved',

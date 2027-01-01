@@ -3,6 +3,8 @@ import {
   Bell,
   Bookmark,
   Camera,
+  Check,
+  Globe,
   LogOut,
   MapPin,
   MoreHorizontal,
@@ -20,6 +22,7 @@ import { SmartImage } from '../components/SmartImage';
 import { VerifiedBadge } from '../components/VerifiedBadge';
 import { useAuth } from '../contexts/AuthContext';
 import { useIdeas } from '../contexts/IdeasContext';
+import { LANGUAGE_OPTIONS, useLanguage } from '../contexts/LanguageContext';
 import { CURATED_BOARDS } from '../data/seedIdeas';
 import {
   checkIsFollowing,
@@ -36,6 +39,7 @@ export const ProfilePage: React.FC = () => {
   const { uid: paramUid } = useParams<{ uid?: string }>();
   const { firebaseUser, profile: myProfile, isAdmin, logout, updateUserProfile } = useAuth();
   const { savedIdeas, boards: myBoards, likedIds, ideas, showToast } = useIdeas();
+  const { lang, setLang, t } = useLanguage();
   const navigate = useNavigate();
   const avatarFileRef = useRef<HTMLInputElement>(null);
 
@@ -72,27 +76,78 @@ export const ProfilePage: React.FC = () => {
     }
   }, [isOwn, paramUid, myProfile, myBoards, firebaseUser]);
 
+  const renderLanguageSelector = () => (
+    <section className="rounded-[24px] bg-[#121212] border border-[#D4AF37]/20 p-5 mb-6 text-left">
+      <div className="flex items-center gap-2 mb-1">
+        <Globe className="w-4 h-4 text-[#D4AF37]" />
+        <h2 className="text-sm font-semibold text-white">{t('profile.language')}</h2>
+      </div>
+      <p className="text-xs text-[#A3A3A3] mb-3.5">{t('profile.languageHint')}</p>
+      <div className="space-y-2">
+        {LANGUAGE_OPTIONS.map((opt) => {
+          const active = lang === opt.code;
+          return (
+            <button
+              key={opt.code}
+              type="button"
+              onClick={() => setLang(opt.code)}
+              aria-pressed={active}
+              className={`w-full flex items-center justify-between px-4 py-3 rounded-2xl border text-sm font-medium transition-colors ${
+                active
+                  ? 'bg-[#D4AF37]/12 border-[#D4AF37] text-white'
+                  : 'bg-[#1A1A1A] border-white/[0.08] text-white/80 hover:border-white/25'
+              }`}
+            >
+              <span className="flex items-center gap-3">
+                <span
+                  className={`inline-flex items-center justify-center w-8 h-6 rounded-md text-[10px] font-bold tracking-wide ${
+                    active
+                      ? 'bg-gold-gradient text-[#0A0A0A]'
+                      : 'bg-white/10 text-white/75'
+                  }`}
+                >
+                  {opt.short}
+                </span>
+                <span>{opt.label}</span>
+              </span>
+              <span
+                className={`w-5 h-5 rounded-full flex items-center justify-center border ${
+                  active
+                    ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A]'
+                    : 'border-white/25 text-transparent'
+                }`}
+              >
+                <Check className="w-3 h-3 stroke-[3]" />
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+
   if (isOwn && (!firebaseUser || !myProfile)) {
     return (
-      <main className="max-w-md mx-auto px-6 py-20 text-center">
+      <main className="max-w-md mx-auto px-6 py-16 text-center">
         <div className="w-20 h-20 rounded-full bg-[#1A1A1A] border border-[#D4AF37]/40 flex items-center justify-center mx-auto mb-5">
           <UserIcon className="w-8 h-8 text-[#D4AF37]" />
         </div>
         <h1 className="font-display text-2xl font-bold text-white mb-2">
-          Tu perfil en IdeaSearch
+          {t('profile.title')}
         </h1>
         <p className="text-sm text-[#A3A3A3] mb-6 leading-relaxed">
-          Crea tu cuenta para guardar tableros, seguir creadores y publicar ideas desde Bata.
+          {t('profile.guestDesc')}
         </p>
-        <div className="space-y-3">
+        <div className="space-y-3 mb-6">
           <Link
             to="/login"
             className="w-full flex items-center justify-center bg-gold-gradient text-[#0A0A0A] font-semibold text-sm py-3.5 rounded-2xl min-h-[48px]"
           >
-            Iniciar sesión o crear cuenta
+            {t('create.loginCta')}
           </Link>
           <PWAInstallButton variant="profile" />
         </div>
+        {renderLanguageSelector()}
       </main>
     );
   }
@@ -101,12 +156,21 @@ export const ProfilePage: React.FC = () => {
   if (!profile) {
     return (
       <main className="max-w-md mx-auto px-6 py-20">
-        <EmptyState variant="followers" title="Perfil no encontrado" ctaLabel="Volver al inicio" ctaTo="/" />
+        <EmptyState
+          variant="followers"
+          title={t('profile.notFound')}
+          ctaLabel={t('common.back')}
+          ctaTo="/"
+        />
       </main>
     );
   }
 
   const isOfficialAdmin = profile.role === 'admin';
+  // Visual-only 1M followers for the admin profile — zero fake users or docs in Firestore
+  const displayFollowers = isOfficialAdmin
+    ? Math.max(1_000_000, profile.followersCount || 0)
+    : Math.max(0, profile.followersCount || 0);
   const likedIdeas = ideas.filter((i) => likedIds.has(i.id));
 
   const openEdit = () => {
@@ -125,7 +189,7 @@ export const ProfilePage: React.FC = () => {
     try {
       const dataUrl = await compressAvatar(file);
       setEditAvatar(dataUrl);
-      showToast('Avatar optimizado en WebP');
+      showToast('Avatar optimizado');
     } catch {
       showToast('No se pudo comprimir la foto');
     }
@@ -151,7 +215,7 @@ export const ProfilePage: React.FC = () => {
 
   const handleFollow = async () => {
     if (!myProfile) {
-      navigate('/login', { state: { reason: 'Inicia sesión para seguir a creadores' } });
+      navigate('/login', { state: { reason: t('profile.guestDesc') } });
       return;
     }
     const next = await toggleFollowUser(myProfile, profile.uid, isFollowing);
@@ -172,19 +236,23 @@ export const ProfilePage: React.FC = () => {
     }
   };
 
-  const displayBoards = userBoards.length > 0 ? userBoards : isOfficialAdmin ? CURATED_BOARDS.map((b) => ({
-    id: b.id,
-    ownerId: profile.uid,
-    name: b.name,
-    description: '',
-    coverUrl: b.coverUrl,
-    ideasCount: b.count,
-    isPrivate: false,
-  })) : [];
+  const usingCuratedFallback = userBoards.length === 0 && isOfficialAdmin;
+  const displayBoards: Board[] = userBoards.length > 0
+    ? userBoards
+    : isOfficialAdmin
+    ? CURATED_BOARDS.map((b) => ({
+        id: b.id,
+        ownerId: profile.uid,
+        name: b.name,
+        description: '',
+        coverUrl: b.coverUrl,
+        ideasCount: b.count,
+        isPrivate: false,
+      }))
+    : [];
 
   return (
     <main className="max-w-5xl mx-auto px-4 md:px-6 pt-4 pb-28 md:pb-14">
-      {/* Centered Luxury Header matching Lámina 03 */}
       <section className="relative rounded-[28px] bg-[#121212] border border-[#D4AF37]/20 p-6 mb-6 text-center overflow-hidden">
         <div
           aria-hidden="true"
@@ -195,14 +263,14 @@ export const ProfilePage: React.FC = () => {
           <div className="relative flex justify-end gap-2 mb-1">
             <Link
               to="/notificaciones"
-              aria-label="Notificaciones"
+              aria-label={t('nav.notifications')}
               className="w-9 h-9 rounded-full bg-white/5 flex items-center justify-center text-white/75 hover:text-[#D4AF37]"
             >
               <Bell className="w-4 h-4" />
             </Link>
             <button
               onClick={openEdit}
-              aria-label="Más opciones"
+              aria-label={t('profile.edit')}
               className="w-9 h-9 rounded-full bg-white/5 flex items-center justify-center text-white/75 hover:text-[#D4AF37]"
             >
               <MoreHorizontal className="w-4 h-4" />
@@ -210,7 +278,6 @@ export const ProfilePage: React.FC = () => {
           </div>
         )}
 
-        {/* Avatar with golden ring + check */}
         <div className="relative inline-block mb-3">
           <img
             src={profile.avatarUrl || '/logo-sm.webp'}
@@ -251,42 +318,42 @@ export const ProfilePage: React.FC = () => {
             <>
               <div className="px-2">
                 <p className="font-heading text-lg font-bold text-white tabular-nums">
-                  {formatCompactNumber(profile.followersCount)}
+                  {formatCompactNumber(displayFollowers, lang)}
                 </p>
-                <p className="text-[11px] text-[#A3A3A3]">Seguidores</p>
+                <p className="text-[11px] text-[#A3A3A3]">{t('profile.followers')}</p>
               </div>
               <div className="px-2">
                 <p className="font-heading text-lg font-bold text-white tabular-nums">
-                  {formatCompactNumber(profile.ideasCount || userIdeas.length)}
+                  {formatCompactNumber(profile.ideasCount || userIdeas.length, lang)}
                 </p>
-                <p className="text-[11px] text-[#A3A3A3]">Ideas</p>
+                <p className="text-[11px] text-[#A3A3A3]">{t('profile.ideas')}</p>
               </div>
               <div className="px-2">
                 <p className="font-heading text-lg font-bold text-white tabular-nums">
                   {displayBoards.length}
                 </p>
-                <p className="text-[11px] text-[#A3A3A3]">Tableros</p>
+                <p className="text-[11px] text-[#A3A3A3]">{t('profile.boards')}</p>
               </div>
             </>
           ) : (
             <>
               <div className="px-2">
                 <p className="font-heading text-lg font-bold text-white tabular-nums">
-                  {formatCompactNumber(profile.followingCount)}
+                  {formatCompactNumber(profile.followingCount, lang)}
                 </p>
-                <p className="text-[11px] text-[#A3A3A3]">Siguiendo</p>
+                <p className="text-[11px] text-[#A3A3A3]">{t('profile.following')}</p>
               </div>
               <div className="px-2">
                 <p className="font-heading text-lg font-bold text-white tabular-nums">
-                  {formatCompactNumber(profile.followersCount)}
+                  {formatCompactNumber(displayFollowers, lang)}
                 </p>
-                <p className="text-[11px] text-[#A3A3A3]">Seguidores</p>
+                <p className="text-[11px] text-[#A3A3A3]">{t('profile.followers')}</p>
               </div>
               <div className="px-2">
                 <p className="font-heading text-lg font-bold text-white tabular-nums">
-                  {formatCompactNumber(profile.ideasCount || userIdeas.length)}
+                  {formatCompactNumber(profile.ideasCount || userIdeas.length, lang)}
                 </p>
-                <p className="text-[11px] text-[#A3A3A3]">Ideas</p>
+                <p className="text-[11px] text-[#A3A3A3]">{t('profile.ideas')}</p>
               </div>
             </>
           )}
@@ -300,11 +367,11 @@ export const ProfilePage: React.FC = () => {
                 onClick={openEdit}
                 className="flex-1 h-11 rounded-full bg-gold-gradient text-[#0A0A0A] text-sm font-semibold active:scale-[0.98] transition-transform"
               >
-                Editar perfil
+                {t('profile.edit')}
               </button>
               <button
                 onClick={handleShareProfile}
-                aria-label="Compartir perfil"
+                aria-label={t('detail.share')}
                 className="w-11 h-11 rounded-full bg-[#1A1A1A] border border-white/15 text-white flex items-center justify-center"
               >
                 <Share2 className="w-4 h-4" />
@@ -312,7 +379,7 @@ export const ProfilePage: React.FC = () => {
               {isAdmin && (
                 <Link
                   to="/admin"
-                  aria-label="Panel Admin"
+                  aria-label={t('admin.title')}
                   className="w-11 h-11 rounded-full bg-[#1A1A1A] border border-[#D4AF37]/50 text-[#D4AF37] flex items-center justify-center"
                 >
                   <Shield className="w-4 h-4" />
@@ -329,14 +396,14 @@ export const ProfilePage: React.FC = () => {
                     : 'bg-gold-gradient text-[#0A0A0A]'
                 }`}
               >
-                {isFollowing ? 'Siguiendo' : 'Seguir'}
+                {isFollowing ? t('detail.following') : t('detail.follow')}
               </button>
               <button
                 onClick={handleShareProfile}
                 className="h-11 px-5 rounded-full bg-[#1A1A1A] border border-white/15 text-white text-sm font-medium inline-flex items-center gap-1.5"
               >
                 <Share2 className="w-4 h-4" />
-                <span>Compartir</span>
+                <span>{t('detail.share')}</span>
               </button>
             </>
           )}
@@ -352,7 +419,7 @@ export const ProfilePage: React.FC = () => {
           )}
           <span className="inline-flex items-center gap-1 rounded-full bg-[#1A1A1A] border border-white/10 px-3 py-1 text-[11px] text-[#CFCFCF]">
             <MapPin className="w-3 h-3 text-[#D4AF37]" />
-            {profile.city || 'Bata, Guinea Ecuatorial'}
+            {profile.city || 'Global'}
           </span>
         </div>
 
@@ -368,13 +435,15 @@ export const ProfilePage: React.FC = () => {
               className="text-xs text-white/50 hover:text-red-300 inline-flex items-center justify-center gap-1.5 py-2"
             >
               <LogOut className="w-3.5 h-3.5" />
-              <span>Cerrar sesión</span>
+              <span>{t('profile.logout')}</span>
             </button>
           </div>
         )}
       </section>
 
-      {/* Tabs matching Lámina 03 */}
+      {isOwn && renderLanguageSelector()}
+
+      {/* Tabs */}
       <div className="flex items-center gap-4 border-b border-white/10 mb-5 overflow-x-auto no-scrollbar">
         <button
           onClick={() => setTab('boards')}
@@ -382,7 +451,7 @@ export const ProfilePage: React.FC = () => {
             tab === 'boards' ? 'border-[#D4AF37] text-white' : 'border-transparent text-[#A3A3A3]'
           }`}
         >
-          Tableros
+          {t('profile.boards')}
         </button>
         <button
           onClick={() => setTab('ideas')}
@@ -390,7 +459,7 @@ export const ProfilePage: React.FC = () => {
             tab === 'ideas' ? 'border-[#D4AF37] text-white' : 'border-transparent text-[#A3A3A3]'
           }`}
         >
-          Ideas publicadas
+          {t('profile.published')}
         </button>
         {isOwn && (
           <>
@@ -400,7 +469,7 @@ export const ProfilePage: React.FC = () => {
                 tab === 'savedBoards' ? 'border-[#D4AF37] text-white' : 'border-transparent text-[#A3A3A3]'
               }`}
             >
-              Tableros guardados
+              {t('profile.savedBoards')}
             </button>
             <button
               onClick={() => setTab('likes')}
@@ -408,7 +477,7 @@ export const ProfilePage: React.FC = () => {
                 tab === 'likes' ? 'border-[#D4AF37] text-white' : 'border-transparent text-[#A3A3A3]'
               }`}
             >
-              Me gusta
+              {t('profile.likes')}
             </button>
           </>
         )}
@@ -419,44 +488,50 @@ export const ProfilePage: React.FC = () => {
         displayBoards.length === 0 ? (
           <EmptyState
             variant="saved"
-            title="Sin tableros todavía"
-            description="Crea tableros para organizar tu boda, tu casa o tu negocio."
-            ctaLabel="Ir a Guardados"
+            title={t('profile.noBoards')}
+            description={t('saved.emptyBoardDesc')}
+            ctaLabel={t('nav.saved')}
             ctaTo="/guardados"
           />
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-            {displayBoards.map((board) => (
-              <Link
-                key={board.id}
-                to="/guardados"
-                className="rounded-2xl overflow-hidden bg-[#1A1A1A] border border-white/[0.06] hover:border-[#D4AF37]/40 transition-colors"
-              >
-                <div className="relative aspect-[4/3] bg-[#111111]">
-                  {board.coverUrl ? (
-                    <SmartImage
-                      src={board.coverUrl}
-                      alt={board.name}
-                      containerClassName="w-full h-full"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-[#D4AF37]/50">
-                      <Bookmark className="w-6 h-6" />
-                    </div>
-                  )}
-                  <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/60 text-[#D4AF37] flex items-center justify-center">
-                    <Bookmark className="w-3.5 h-3.5" fill="currentColor" />
-                  </span>
-                </div>
-                <div className="p-3">
-                  <p className="text-sm font-semibold text-white truncate">{board.name}</p>
-                  <p className="text-xs text-[#A3A3A3] tabular-nums mt-0.5">
-                    {board.ideasCount} ideas
-                  </p>
-                </div>
-              </Link>
-            ))}
+            {displayBoards.map((board) => {
+              const count =
+                isOwn && !usingCuratedFallback
+                  ? savedIdeas.filter((s) => s.boardId === board.id).length
+                  : board.ideasCount;
+              return (
+                <Link
+                  key={board.id}
+                  to="/guardados"
+                  className="rounded-2xl overflow-hidden bg-[#1A1A1A] border border-white/[0.06] hover:border-[#D4AF37]/40 transition-colors"
+                >
+                  <div className="relative aspect-[4/3] bg-[#111111]">
+                    {board.coverUrl ? (
+                      <SmartImage
+                        src={board.coverUrl}
+                        alt={board.name}
+                        containerClassName="w-full h-full"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center text-[#D4AF37]/50">
+                        <Bookmark className="w-6 h-6" />
+                      </div>
+                    )}
+                    <span className="absolute top-2 right-2 w-7 h-7 rounded-full bg-black/60 text-[#D4AF37] flex items-center justify-center">
+                      <Bookmark className="w-3.5 h-3.5" fill="currentColor" />
+                    </span>
+                  </div>
+                  <div className="p-3">
+                    <p className="text-sm font-semibold text-white truncate">{board.name}</p>
+                    <p className="text-xs text-[#A3A3A3] tabular-nums mt-0.5">
+                      {count} {t('search.ideasCount')}
+                    </p>
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         )
       )}
@@ -465,9 +540,9 @@ export const ProfilePage: React.FC = () => {
         userIdeas.length === 0 ? (
           <EmptyState
             variant="saved"
-            title="Aún sin ideas publicadas"
-            description="Comparte tus mejores ideas con la comunidad."
-            ctaLabel={isOwn ? 'Publicar idea' : 'Explorar'}
+            title={t('profile.noIdeas')}
+            description={t('create.subtitle')}
+            ctaLabel={isOwn ? t('create.publish') : t('search.explore')}
             ctaTo={isOwn ? '/crear' : '/'}
           />
         ) : (
@@ -481,7 +556,7 @@ export const ProfilePage: React.FC = () => {
 
       {tab === 'savedBoards' && (
         savedIdeas.length === 0 ? (
-          <EmptyState variant="saved" ctaLabel="Explorar ideas" ctaTo="/" />
+          <EmptyState variant="saved" ctaLabel={t('search.explore')} ctaTo="/" />
         ) : (
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
             {savedIdeas.map((s) => (
@@ -509,9 +584,9 @@ export const ProfilePage: React.FC = () => {
         likedIdeas.length === 0 ? (
           <EmptyState
             variant="saved"
-            title="Sin me gusta todavía"
-            description="Toca el corazón en las ideas que más te inspiren."
-            ctaLabel="Explorar ideas"
+            title={t('profile.noLikes')}
+            description={t('empty.savedDesc')}
+            ctaLabel={t('search.explore')}
             ctaTo="/"
           />
         ) : (
@@ -523,7 +598,7 @@ export const ProfilePage: React.FC = () => {
         )
       )}
 
-      {/* Edit Profile Modal with WebP Avatar Compressor */}
+      {/* Edit Profile Modal */}
       {showEdit && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-4"
@@ -535,7 +610,9 @@ export const ProfilePage: React.FC = () => {
             className="w-full max-w-md rounded-3xl bg-[#1A1A1A] border border-white/10 p-6 space-y-4 max-h-[90vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-bold text-[#D4AF37]">Editar perfil</h2>
+              <h2 className="font-display text-lg font-bold text-[#D4AF37]">
+                {t('profile.edit')}
+              </h2>
               <button type="button" onClick={() => setShowEdit(false)}>
                 <X className="w-5 h-5 text-white/70" />
               </button>
@@ -560,7 +637,7 @@ export const ProfilePage: React.FC = () => {
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 text-xs font-semibold text-white"
               >
                 <Camera className="w-4 h-4 text-[#D4AF37]" />
-                <span>Cambiar foto (WebP)</span>
+                <span>{t('profile.changePhoto')}</span>
               </button>
             </div>
 
@@ -586,7 +663,7 @@ export const ProfilePage: React.FC = () => {
               maxLength={80}
               value={editCity}
               onChange={(e) => setEditCity(e.target.value)}
-              placeholder="Ciudad"
+              placeholder={t('create.city')}
               className="w-full h-11 rounded-2xl bg-[#0A0A0A] border border-white/15 px-4 text-sm text-white"
             />
             <input
@@ -594,7 +671,7 @@ export const ProfilePage: React.FC = () => {
               maxLength={120}
               value={editTagline}
               onChange={(e) => setEditTagline(e.target.value)}
-              placeholder="Lema corto (ej. Desde Bata para el mundo)"
+              placeholder="Lema corto"
               className="w-full h-11 rounded-2xl bg-[#0A0A0A] border border-white/15 px-4 text-sm text-white"
             />
             <textarea
@@ -609,7 +686,7 @@ export const ProfilePage: React.FC = () => {
               type="submit"
               className="w-full h-12 rounded-2xl bg-gold-gradient text-[#0A0A0A] font-semibold text-sm"
             >
-              Guardar cambios
+              {t('profile.saveChanges')}
             </button>
           </form>
         </div>

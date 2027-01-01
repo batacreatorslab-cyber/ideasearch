@@ -9,7 +9,14 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  doc,
+  getDoc,
+  getDocFromCache,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import { auth, db, googleProvider } from '../lib/firebase';
 import { UserProfile } from '../types';
 
@@ -63,6 +70,17 @@ function isVerifiedBootstrapAdmin(user: User): boolean {
   );
 }
 
+function isOfflineFirestoreError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = 'code' in err ? String((err as { code?: unknown }).code) : '';
+  const msg = 'message' in err ? String((err as { message?: unknown }).message) : '';
+  return (
+    code === 'unavailable' ||
+    code === 'failed-precondition' ||
+    /offline|unavailable|network/i.test(msg)
+  );
+}
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -74,9 +92,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       preferredName?: string,
       preferredUsername?: string,
       preferredCity = 'Bata'
-    ) => {
+    ): Promise<boolean> => {
       const userRef = doc(db, 'users', user.uid);
-      const snap = await getDoc(userRef);
+      let snap;
+      let usedOfflineCache = false;
+      try {
+        snap = await getDoc(userRef);
+      } catch (err) {
+        if (!isOfflineFirestoreError(err)) throw err;
+        try {
+          snap = await getDocFromCache(userRef);
+          usedOfflineCache = true;
+        } catch {
+          // Offline with no cached profile yet: keep UI usable without logging an error
+          // and never grant admin rights unless email is verified bootstrap admin.
+          const bootstrapAdmin = isVerifiedBootstrapAdmin(user);
+          const slug = sanitizeUsername(preferredUsername || user.displayName || '', user.email || '');
+          setProfile((prev) =>
+            prev && prev.uid === user.uid
+              ? prev
+              : {
+                  uid: user.uid,
+                  displayName: (
+                    preferredName ||
+                    user.displayName ||
+                    user.email?.split('@')[0] ||
+                    'Usuario'
+                  ).slice(0, 80),
+                  username: `@${slug}`,
+                  avatarUrl: (user.photoURL || '/logo-sm.webp').slice(0, 45000),
+                  bio: '',
+                  city: (preferredCity || '').slice(0, 80),
+                  tagline: '',
+                  badge: '',
+                  role: bootstrapAdmin ? 'admin' : 'user',
+                  verified: bootstrapAdmin,
+                  followersCount: 0,
+                  followingCount: 0,
+                  ideasCount: 0,
+                  savedCount: 0,
+                }
+          );
+          return false;
+        }
+      }
       if (snap.exists()) {
         const data = snap.data() as UserProfile & { handle?: string; photoURL?: string };
         const bootstrapAdmin = isVerifiedBootstrapAdmin(user);
@@ -86,7 +145,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           data.verified || resolvedRole === 'admin'
         );
 
-        if (bootstrapAdmin && (data.role !== 'admin' || !data.verified)) {
+        if (!usedOfflineCache && bootstrapAdmin && (data.role !== 'admin' || !data.verified)) {
           await updateDoc(userRef, {
             role: 'admin',
             verified: true,
@@ -114,7 +173,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           updatedAt: data.updatedAt,
         };
         setProfile(normalized);
-        return;
+        return !usedOfflineCache;
+      }
+
+      if (usedOfflineCache) {
+        return false;
       }
 
       const displayName = (
@@ -174,25 +237,63 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       });
+      return true;
     },
     []
   );
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (user) => {
-      setFirebaseUser(user);
-      if (user) {
-        try {
-          await loadOrCreateProfile(user);
-        } catch (err) {
+    let active = true;
+    let retryTimer: number | undefined;
+    let currentUser: User | null = null;
+    let needsRetry = false;
+
+    const hydrate = async (user: User, allowRetry: boolean) => {
+      try {
+        const synced = await loadOrCreateProfile(user);
+        if (!active) return;
+        needsRetry = !synced;
+        if (!synced && allowRetry) {
+          window.clearTimeout(retryTimer);
+          retryTimer = window.setTimeout(() => {
+            if (active && currentUser && navigator.onLine) {
+              void hydrate(currentUser, false);
+            }
+          }, 3000);
+        }
+      } catch (err) {
+        if (!isOfflineFirestoreError(err)) {
           console.error('Error hydrating profile:', err);
         }
+      }
+    };
+
+    const handleOnline = () => {
+      if (active && currentUser && needsRetry) {
+        void hydrate(currentUser, false);
+      }
+    };
+
+    window.addEventListener('online', handleOnline);
+
+    const unsub = onAuthStateChanged(auth, async (user) => {
+      currentUser = user;
+      setFirebaseUser(user);
+      if (user) {
+        await hydrate(user, true);
       } else {
+        needsRetry = false;
         setProfile(null);
       }
-      setAuthReady(true);
+      if (active) setAuthReady(true);
     });
-    return unsub;
+
+    return () => {
+      active = false;
+      window.clearTimeout(retryTimer);
+      window.removeEventListener('online', handleOnline);
+      unsub();
+    };
   }, [loadOrCreateProfile]);
 
   // Admin strictly from Firestore role == 'admin' (bootstrap only for verified admin email)

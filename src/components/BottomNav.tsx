@@ -1,8 +1,11 @@
 import React from 'react';
 import { Bookmark, Home, Plus, Search, User } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
+import { useLanguage } from '../contexts/LanguageContext';
 
 export const BottomNav: React.FC = () => {
+  const { t } = useLanguage();
+
   return (
     <nav
       aria-label="Navegación principal"
@@ -22,7 +25,7 @@ export const BottomNav: React.FC = () => {
             <>
               <Home className="w-5 h-5" strokeWidth={isActive ? 2.4 : 1.8} />
               <span className="text-[11px] font-medium mt-1 leading-none whitespace-nowrap">
-                Inicio
+                {t('nav.home')}
               </span>
             </>
           )}
@@ -40,7 +43,7 @@ export const BottomNav: React.FC = () => {
             <>
               <Search className="w-5 h-5" strokeWidth={isActive ? 2.4 : 1.8} />
               <span className="text-[11px] font-medium mt-1 leading-none whitespace-nowrap">
-                Buscar
+                {t('nav.search')}
               </span>
             </>
           )}
@@ -48,7 +51,7 @@ export const BottomNav: React.FC = () => {
 
         <NavLink
           to="/crear"
-          aria-label="Crear idea"
+          aria-label={t('nav.create')}
           className="flex flex-col items-center justify-center -mt-4"
         >
           <span className="w-12 h-12 rounded-full bg-gold-gradient text-[#0A0A0A] flex items-center justify-center shadow-[0_6px_22px_rgba(212,175,55,0.35)] active:scale-95 transition-transform">
@@ -72,7 +75,7 @@ export const BottomNav: React.FC = () => {
                 fill={isActive ? 'currentColor' : 'none'}
               />
               <span className="text-[11px] font-medium mt-1 leading-none whitespace-nowrap">
-                Guardados
+                {t('nav.saved')}
               </span>
             </>
           )}
@@ -90,7 +93,7 @@ export const BottomNav: React.FC = () => {
             <>
               <User className="w-5 h-5" strokeWidth={isActive ? 2.4 : 1.8} />
               <span className="text-[11px] font-medium mt-1 leading-none whitespace-nowrap">
-                Perfil
+                {t('nav.profile')}
               </span>
             </>
           )}

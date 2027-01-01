@@ -9,13 +9,17 @@ export function normalizeText(text: string): string {
 }
 
 const SYNONYM_GROUPS: string[][] = [
-  ['pagne', 'ankara', 'tela', 'vestido', 'wax', 'moda', 'dashiki'],
-  ['trenzas', 'braids', 'fulani', 'peinado', 'knotless', 'cabello', 'pelo'],
-  ['comida', 'gastronomia', 'plato', 'restaurante', 'cocina', 'receta', 'sopa', 'pollo', 'pescado', 'arroz'],
-  ['boda', 'matrimonio', 'gala', 'novia', 'ceremonia', 'fiesta'],
-  ['decoracion', 'interior', 'interiores', 'casa', 'salon', 'hogar', 'dormitorio', 'boho', 'muebles'],
-  ['viaje', 'viajes', 'playa', 'turismo', 'escapada', 'costa', 'isla', 'malabo', 'ureka'],
-  ['negocio', 'negocios', 'tienda', 'boutique', 'emprendimiento', 'empresa', 'peluqueria', 'salon'],
+  ['pagne', 'ankara', 'tela', 'vestido', 'wax', 'moda', 'fashion', 'mode', 'dashiki'],
+  ['trenzas', 'braids', 'fulani', 'peinado', 'knotless', 'cabello', 'pelo', 'belleza', 'beauty'],
+  ['comida', 'food', 'cuisine', 'gastronomia', 'plato', 'restaurante', 'cocina', 'receta', 'ramen', 'tapas', 'cafe', 'coffee'],
+  ['boda', 'wedding', 'mariage', 'casamento', 'matrimonio', 'gala', 'novia'],
+  ['decoracion', 'decor', 'interior', 'interiores', 'casa', 'home', 'salon', 'hogar', 'riad', 'boho'],
+  ['viaje', 'viajes', 'travel', 'voyage', 'viagem', 'playa', 'turismo', 'safari', 'trekking'],
+  ['negocio', 'negocios', 'business', 'tienda', 'boutique', 'emprendimiento', 'startup', 'empresa', 'coworking'],
+  ['tecnologia', 'tech', 'technology', 'innovacion', 'app', 'digital', 'software'],
+  ['agricultura', 'agriculture', 'cafe', 'organico', 'sostenible', 'cultivo'],
+  ['salud', 'health', 'sante', 'saude', 'bienestar', 'wellness', 'yoga'],
+  ['educacion', 'education', 'ciencia', 'estudio', 'aprender', 'aurora'],
 ];
 
 function expandToken(token: string): string[] {
@@ -27,7 +31,7 @@ function expandToken(token: string): string[] {
   return [token];
 }
 
-export function matchesSearch(idea: Idea, rawQuery: string): boolean {
+export function matchesSearch(idea: Idea, rawQuery: string, extraText = ''): boolean {
   const normalizedQuery = normalizeText(rawQuery);
   if (!normalizedQuery) return true;
 
@@ -40,13 +44,15 @@ export function matchesSearch(idea: Idea, rawQuery: string): boolean {
       idea.description,
       idea.category,
       idea.subcategory || '',
+      idea.continent || '',
+      idea.country || '',
       idea.city,
       idea.authorUsername,
       idea.authorName,
+      extraText,
     ].join(' ')
   );
 
-  // Every query word (or one of its synonyms) must match
   return tokens.every((token) => {
     const candidates = expandToken(token);
     return candidates.some((word) => haystack.includes(word));

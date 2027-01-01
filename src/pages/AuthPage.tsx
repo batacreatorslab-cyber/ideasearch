@@ -3,11 +3,13 @@ import { ArrowRight, Eye, EyeOff, Loader2, Lock, Mail } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useIdeas } from '../contexts/IdeasContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { mapAuthErrorEs } from '../utils/format';
 
 export const AuthPage: React.FC = () => {
   const { loginWithEmail, registerWithEmail, loginWithGoogle, resetPassword } = useAuth();
   const { showToast } = useIdeas();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const location = useLocation();
   const reason = (location.state as { reason?: string } | null)?.reason;
@@ -15,7 +17,7 @@ export const AuthPage: React.FC = () => {
   const [mode, setMode] = useState<'login' | 'register' | 'reset'>('login');
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
-  const [city, setCity] = useState('Bata');
+  const [city, setCity] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -31,7 +33,7 @@ export const AuthPage: React.FC = () => {
     try {
       if (mode === 'login') {
         await loginWithEmail(email, password);
-        showToast('¡Bienvenido de nuevo!');
+        showToast(t('auth.welcome'));
         navigate('/');
       } else if (mode === 'register') {
         await registerWithEmail(email, password, name, username || name, city);
@@ -72,21 +74,21 @@ export const AuthPage: React.FC = () => {
             className="w-20 h-20 rounded-2xl mx-auto mb-3 object-cover shadow-[0_8px_28px_rgba(212,175,55,0.25)]"
           />
           <p className="font-display text-2xl font-bold text-gold-gradient">IdeaSearch</p>
-          <p className="text-xs text-[#A3A3A3] mt-0.5">Inspiración de Bata para ti</p>
+          <p className="text-xs text-[#A3A3A3] mt-0.5">{t('home.subtitle')}</p>
           <h1 className="font-heading text-xl font-bold text-white mt-4">
             {mode === 'login'
-              ? 'Bienvenido de nuevo'
+              ? t('auth.welcome')
               : mode === 'register'
-              ? 'Crea tu cuenta'
-              : 'Recuperar contraseña'}
+              ? t('auth.createAccount')
+              : t('auth.reset')}
           </h1>
           <p className="text-xs text-[#A3A3A3] mt-1">
             {reason ||
               (mode === 'login'
-                ? 'Inicia sesión para guardar y descubrir ideas.'
+                ? t('auth.loginSub')
                 : mode === 'register'
-                ? 'Únete gratis a la comunidad creativa de Guinea Ecuatorial.'
-                : 'Te enviaremos un correo para crear una nueva contraseña.')}
+                ? t('auth.registerSub')
+                : t('auth.reset'))}
           </p>
         </div>
 
@@ -114,7 +116,7 @@ export const AuthPage: React.FC = () => {
                   type="text"
                   value={city}
                   onChange={(e) => setCity(e.target.value)}
-                  placeholder="Ciudad (Bata)"
+                  placeholder={t('create.city')}
                   className="w-full h-12 rounded-2xl bg-[#1A1A1A] border border-white/10 px-4 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#D4AF37]"
                 />
               </div>
@@ -128,7 +130,7 @@ export const AuthPage: React.FC = () => {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="tucorreo@ejemplo.com"
+              placeholder="email@example.com"
               autoComplete="email"
               className="w-full h-12 rounded-2xl bg-[#1A1A1A] border border-white/10 pl-11 pr-4 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#D4AF37]"
             />
@@ -143,7 +145,7 @@ export const AuthPage: React.FC = () => {
                 minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Contraseña"
+                placeholder="••••••••"
                 autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
                 className="w-full h-12 rounded-2xl bg-[#1A1A1A] border border-white/10 pl-11 pr-11 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-[#D4AF37]"
               />
@@ -169,7 +171,7 @@ export const AuthPage: React.FC = () => {
                 }}
                 className="text-xs text-[#D4AF37] hover:underline"
               >
-                ¿Olvidaste tu contraseña?
+                {t('auth.forgot')}
               </button>
             </div>
           )}
@@ -196,10 +198,10 @@ export const AuthPage: React.FC = () => {
               <>
                 <span>
                   {mode === 'login'
-                    ? 'Iniciar sesión'
+                    ? t('auth.signIn')
                     : mode === 'register'
-                    ? 'Crear cuenta'
-                    : 'Enviar enlace'}
+                    ? t('auth.createAccount')
+                    : t('detail.send')}
                 </span>
                 <ArrowRight className="w-4 h-4" />
               </>
@@ -211,7 +213,7 @@ export const AuthPage: React.FC = () => {
           <>
             <div className="flex items-center gap-3 my-4 text-xs text-white/40">
               <span className="h-px flex-1 bg-white/10" />
-              <span>o continúa con</span>
+              <span>{t('auth.or')}</span>
               <span className="h-px flex-1 bg-white/10" />
             </div>
 
@@ -227,7 +229,7 @@ export const AuthPage: React.FC = () => {
                 <path fill="#FBBC05" d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z" />
                 <path fill="#EA4335" d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z" />
               </svg>
-              <span>Continuar con Google</span>
+              <span>{t('auth.google')}</span>
             </button>
           </>
         )}
@@ -235,7 +237,7 @@ export const AuthPage: React.FC = () => {
         <div className="mt-6 text-center text-xs text-[#A3A3A3]">
           {mode === 'login' ? (
             <>
-              ¿No tienes cuenta?{' '}
+              {t('auth.noAccount')}{' '}
               <button
                 type="button"
                 onClick={() => {
@@ -244,7 +246,7 @@ export const AuthPage: React.FC = () => {
                 }}
                 className="text-[#D4AF37] font-semibold hover:underline"
               >
-                Crear cuenta
+                {t('auth.createAccount')}
               </button>
             </>
           ) : (
@@ -257,13 +259,13 @@ export const AuthPage: React.FC = () => {
               }}
               className="text-[#D4AF37] font-semibold hover:underline"
             >
-              Volver a iniciar sesión
+              {t('auth.backLogin')}
             </button>
           )}
         </div>
 
         <p className="text-center text-[11px] text-white/30 mt-5">
-          IdeaSearch • Bata, Guinea Ecuatorial
+          IdeaSearch • Global
         </p>
       </div>
     </main>
